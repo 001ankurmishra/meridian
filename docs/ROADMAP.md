@@ -210,6 +210,8 @@ Phases 0–3 are closed as PROTOTYPE-GRADE with honest documented limitations. P
   - Streamlit UI verification: source-code inspection confirms the non-authoritative warning labels exist; automated UI helper/state tests passed; the Streamlit container started and passed its reported health check; no interactive browser automation or manual browser session was performed; the copilot API endpoint was exercised through the live demo runner.
   - Verified non-root execution (`uid=10001(meridian)`), runtime container credentials isolation (`app` container has only `APP_DATABASE_URL`, no maintenance/loader credentials), token revocation verified (active tokens count: 0), and isolated project cleanly torn down (`docker compose down -v`).
 
+- **2026-12-20 update:** Post-closure GitHub Actions CI run `42467973522` on `main` (`974683c`, PR #45) completed with `success` (`test`, `verify-docker-init`, `secret-scan`); final polish branch `fix/final-polish` bumps `filelock` (`>=4.3.0`), lands the Streamlit redesign, adds `GET /me` and UX fixes, and resolves doc drift.
+
 ---
 
 ## Phase 4 — Advanced Research (optional, exploratory)

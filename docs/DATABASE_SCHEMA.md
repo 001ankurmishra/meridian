@@ -2,7 +2,7 @@
 
 **Read every coding session?** Yes, for any change touching data.
 
-**Status of this document:** PROPOSAL. This is the target relational schema (PostgreSQL). Treat table/column names here as the source of truth once migrations are created; until then, this is the design to implement against, not a description of an already-existing database. When implementation begins, this file must be kept in sync with actual migrations — divergence is a documentation defect (`CLAUDE.md` §9).
+**Status of this document:** Describes the implemented PostgreSQL schema through Alembic migration `c832e05a1201` (13 linear revisions). Keep this file in sync with migrations — divergence is a documentation defect (`CLAUDE.md` §9).
 
 ---
 
@@ -135,10 +135,10 @@ Deferred until entity-resolution / shared-device signals are implemented (`docs/
 ### 4.9 `cases`
 | Column | Type | Notes |
 |---|---|---|
-| `case_id` | UUID PK | human-readable code also stored, e.g. AML-48291 |
+| `case_id` | UUID PK | |
 | `alert_id` | UUID FK → alerts | |
 | `status` | text | OPEN / IN_REVIEW / ESCALATED / CLOSED_APPROVED / CLOSED_REJECTED / CLOSED_MORE_INFO |
-| `assigned_analyst_id` | UUID FK → users, nullable | remains unused in production code; no assignment mechanism exists |
+| `assigned_analyst_id` | UUID FK → users, nullable | no assignment write mechanism exists, but it is read and enforced for analyst case visibility and human decisions |
 | `opened_at` | timestamptz | |
 | `closed_at` | timestamptz, nullable | represents the current review/decision-cycle closure timestamp; cleared if re-opened/escalated |
 | `deleted_at` | timestamptz, nullable | soft delete |
@@ -227,7 +227,7 @@ In the MVP, recommendations are authored deterministically by the F2 authoring s
 | `embedding` vector(384) | pgvector column, dimension 384 (BAAI/bge-small-en-v1.5) per ADR-0004 |
 | `created_at` timestamptz | |
 
-*Policy provenance, canonical SHA-256 framing, and read-only database verifier contract: see [SOURCE_APPROVAL_REGISTRY.md](file:///Users/ankurmishra/Documents/CODE/Meridia- bank/mcode/docs/SOURCE_APPROVAL_REGISTRY.md).*
+*Policy provenance, canonical SHA-256 framing, and read-only database verifier contract: see [SOURCE_APPROVAL_REGISTRY.md](SOURCE_APPROVAL_REGISTRY.md).*
 
 ### 4.16 `risk_signals`
 **Status:** Implemented (F10). Currently writes `amount_deviation`, `transaction_velocity`, `beneficiary_age`, `graph_cycle_length`, and `graph_outbound_chain_depth`. Provenance is limited to `investigation_run_id` + `customer_id` + `transaction_id` + `created_at` — there is no `created_by` or `agent_runs` linkage for this MVP.
@@ -257,7 +257,7 @@ In the MVP, recommendations are authored deterministically by the F2 authoring s
 | `output_summary` | jsonb | redacted per `docs/SECURITY.md` |
 | `occurred_at` | timestamptz | |
 
-No `UPDATE`/`DELETE` permitted on this table at the application-role level; enforced via DB grants (**PROPOSAL** — to be implemented as a migration-time grant statement).
+No `UPDATE`/`DELETE` permitted on this table at the application-role level; enforced via DB grants in migration `6a92f1f7c7e8`.
 
 ### 4.18 `users` / `roles` (RBAC)
 | `users` | Notes |

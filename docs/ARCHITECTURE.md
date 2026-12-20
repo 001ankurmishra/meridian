@@ -12,7 +12,7 @@ Meridian is built as a **modular monolith** for the MVP and Phase 2, not a micro
 - Kafka, multiple databases, and container-orchestrated microservices add operational complexity that isn't justified until there's a demonstrated throughput/scaling requirement (there isn't one — this is a single-analyst-workbench-scale portfolio system).
 - Module boundaries are kept clean enough (see §3) that a future split into services is possible without a rewrite, if ever justified (see `docs/ROADMAP.md` Phase 4).
 
-**PROPOSAL** (not yet implemented, subject to revision as the project develops): the specific module layout below.
+Implemented modular-monolith layout below (§3 documents what is implemented vs. deferred).
 
 ---
 
@@ -58,7 +58,7 @@ Meridian is built as a **modular monolith** for the MVP and Phase 2, not a micro
                             Audit Log (append-only)
 ```
 
-All AI/DB/agent activity is written to the append-only audit log (`docs/OBSERVABILITY_AND_AUDIT.md`). Redis is used only for orchestration state/caching (§6), not as a system of record.
+All AI/DB/agent activity is written to the append-only audit log (`docs/OBSERVABILITY_AND_AUDIT.md`). Redis is not adopted (§6).
 
 ---
 
@@ -77,8 +77,8 @@ All AI/DB/agent activity is written to the append-only audit log (`docs/OBSERVAB
 | `evidence` | Canonical evidence records linking findings to source data | `evidence` |
 | `review` | Human approval workflow, decision capture | human decision fields on `cases`/`investigation_runs` |
 | `audit` | Append-only logging of agent/tool/human actions (`audit_events`, F8); read-only reconstruction of a case's full investigation history for display/audit (`get_case_audit_trail`, F9) | `audit_events` |
-| `identity` | AuthN/AuthZ, RBAC | users/roles (see `docs/DATABASE_SCHEMA.md`) |
-| `retrieval` | Hybrid retrieval (BM25 + vector) shared library used by `agents.policy` | — |
+| `identity` | AuthN/AuthZ, RBAC, `GET /me` (`src/meridian/api/me.py`, returns `user_id` and `role` only) | `users`, `api_tokens` (see `docs/DATABASE_SCHEMA.md`) |
+| `agents.policy.retrieval` | Hybrid retrieval (PostgreSQL FTS + pgvector cosine + RRF) inside `src/meridian/agents/policy/retrieval.py` (no separate `src/meridian/retrieval/` package) | — |
 | `entity_resolution` | Deterministic exact-match logic for customer identities (ADR-0006 D1). Read-only. Produces candidate links for human review. Unwired: not consumed by GraphAgent, orchestrator, evidence, report, risk, or UI paths; persistence deferred (ADR-0006 D5). | — (reads `customers`) |
 
 Each module exposes a narrow internal interface; other modules must not reach into another module's tables directly except through its interface. This is enforced by code review discipline (documented here) rather than physical service separation, given the modular-monolith choice — **ASSUMPTION**: this discipline is sufficient at current project scale; revisit if the codebase grows past what one team can review effectively.
@@ -96,7 +96,7 @@ Per `CLAUDE.md` §6, every agent is documented here with responsibility, inputs/
 - **Outputs:** `investigation_run` record, dispatch instructions to agents, persisted `risk_signals` (via `record_risk_signal_with_connection`), authored evidence and findings (via `author_investigation_records`), and final gating decision on whether a report may be generated.
 - **Tools:** Read access to `cases`/`alerts`; write access to `investigation_runs`/`agent_runs`.
 - **Failure behavior:** On repeated agent failure, terminate the workflow and flag the case for human triage rather than producing a partial/unsupported report.
-- **Design intent:** does not blindly invoke every agent for every case — it selects agents based on alert type and evolving evidence (**PROPOSAL** — selection logic to be implemented incrementally starting with a simple rule-based dispatch table in the MVP, revisited for LLM-assisted planning in Phase 2).
+- **Design intent:** deterministic rule-based dispatch in the MVP (LLM-assisted dynamic planning is a deferred future candidate, requiring an ADR).
 
 ### 4.2 TransactionAgent
 - **Responsibility:** Analyze the alerted customer's transaction history for anomalies (amount deviation, velocity, new counterparties).
@@ -183,7 +183,7 @@ applies the existing report sufficiency gate. A new policy for re-investigating
 incomplete/completed cases is outside this fix.
 
 
-**PROPOSAL for MVP implementation:**
+**Implemented MVP flow:**
 
 ```
 1. Receive alert → create investigation_run
@@ -217,8 +217,8 @@ Each choice below is evaluated against the brief's suggested stack, not accepted
 | LangGraph (or equivalent orchestration framework) | **Deferred — MVP uses a hand-written orchestrator** | A framework adds a layer of abstraction that isn't justified while the dispatch logic is a simple rule table (§5); revisit once dynamic multi-agent planning is actually needed (Phase 2) | No | Hand-rolled orchestrator (adopted for MVP) |
 | NetworkX | **Adopted** | Sufficient for in-process graph construction/analysis at this data scale; no need for a distributed graph engine | Yes | Neo4j (deferred, ADR-0002), igraph (comparable, NetworkX chosen for Python-native ergonomics) |
 | Neo4j | **Deferred** | Only justified if graph complexity/scale outgrows PostgreSQL-adjacency + NetworkX — not true for MVP synthetic dataset sizes | No (Phase 2/3 candidate) | — |
-| scikit-learn / XGBoost | **Adopted** | Standard, well-understood tools for tabular anomaly/risk models; appropriate for structured financial data per brief §7.1 | Yes (Phase 1 for basic model, iterated Phase 2) | PyTorch — deferred unless a deep-learning approach (e.g., autoencoder or GNN) is specifically justified (Phase 4) |
-| PyTorch | **Deferred to Phase 4** | Only justified for GNN/temporal-graph research work, which is explicitly a Phase 4 (Advanced Research) concern | No | — |
+| scikit-learn / XGBoost | **Not used** (`scikit-learn` is a transitive dependency only in `uv.lock`; `XGBoost` is not installed or used) | No ML classifier is wired into runtime; composite scoring is gated on ADR-0005 G1 | No | — |
+| PyTorch | **Transitive dependency (CPU inference); GNN/deep-learning research deferred to Phase 4** | Pulled in transitively by `sentence-transformers` for local `BAAI/bge-small-en-v1.5` embeddings; no GNN or deep-learning model is trained or used | Yes (transitive) | — |
 | React/Next.js | **Deferred** (Streamlit remains the UI through Phase 3) | Needed for the multi-panel investigation workspace UX (`docs/DESIGN.md`); a Streamlit MVP is an acceptable interim per brief, but the target UX (graph view, evidence panels, review controls) benefits from a real frontend framework | No (documented option, not a scheduled item) | Streamlit-only (rejected long-term — insufficiently flexible for the target UX) |
 | Docker | **Adopted** | Standard local-dev/deployment reproducibility | Yes | — |
 | OpenTelemetry | **Deferred** | Structured JSON logging and PostgreSQL append-only audit trail provide sufficient traceability for prototype scope; full OTel tracing is deferred | No (MVP/Phase 3 uses structured logging + DB audit trail) | — |
