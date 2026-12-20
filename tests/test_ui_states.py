@@ -663,3 +663,191 @@ def test_multi_case_session_isolation() -> None:
         at.text_input(key="active_case_id").set_value("case-b").run()
         assert any("Case B Different Summary" in m.value for m in at.markdown)
         assert not any("Case A Unique Summary" in m.value for m in at.markdown)
+
+
+def test_investigate_disables_button_and_isolates_per_case() -> None:
+    response = Mock(status_code=200)
+    response.json.return_value = {"status": "COMPLETE"}
+    with patch("requests.post", return_value=response) as post:
+        at = app()
+        at.text_input(key="active_case_id").set_value("case-a").run()
+        click(at, "Investigate")
+        assert post.call_count == 1
+        btn_a = next(b for b in at.button if b.label == "Investigate")
+        assert btn_a.disabled is True
+        assert any(
+            "Already investigated — open the Report view." in i.value for i in at.info
+        )
+
+        # Case B stays enabled (per-case isolation)
+        at.text_input(key="active_case_id").set_value("case-b").run()
+        btn_b = next(b for b in at.button if b.label == "Investigate")
+        assert btn_b.disabled is False
+        assert not any(
+            "Already investigated — open the Report view." in i.value for i in at.info
+        )
+
+        # Returning to Case A remains disabled
+        at.text_input(key="active_case_id").set_value("case-a").run()
+        btn_a_again = next(b for b in at.button if b.label == "Investigate")
+        assert btn_a_again.disabled is True
+
+
+def test_investigate_422_non_failed_run_disables_button() -> None:
+    resp = Mock(status_code=422)
+    resp.json.return_value = {
+        "detail": "Case already has a non-failed investigation run."
+    }
+    resp.headers = {}
+    with patch("requests.post", return_value=resp):
+        at = app()
+        click(at, "Investigate")
+        btn = next(b for b in at.button if b.label == "Investigate")
+        assert btn.disabled is True
+        assert any(
+            "Already investigated — open the Report view." in i.value for i in at.info
+        )
+
+
+def test_investigate_failed_allows_retry() -> None:
+    resp = Mock(status_code=200)
+    resp.json.return_value = {"status": "FAILED"}
+    with patch("requests.post", return_value=resp):
+        at = app()
+        click(at, "Investigate")
+        btn = next(b for b in at.button if b.label == "Investigate")
+        assert btn.disabled is False
+        assert any("Investigation failed" in e.value for e in at.error)
+        assert not any(
+            "Already investigated — open the Report view." in i.value for i in at.info
+        )
+
+
+def test_case_intake_explains_missing_transaction_id_pre_submit() -> None:
+    at = app()
+    captions = " ".join(c.value for c in at.caption)
+    assert "INCOMPLETE_INSUFFICIENT_EVIDENCE" in captions
+    assert "Transaction ID" in captions
+
+
+@pytest.mark.parametrize(
+    ("role", "expected_actions"),
+    [
+        ("analyst", ["APPROVE", "REJECT", "ESCALATE", "REQUEST_MORE_INFO"]),
+        ("senior_analyst", ["APPROVE", "REJECT", "ESCALATE"]),
+        ("compliance_manager", ["APPROVE", "REJECT"]),
+    ],
+)
+def test_decision_form_role_aware_and_caches_me(
+    role: str, expected_actions: list[str]
+) -> None:
+    me_resp = Mock(status_code=200)
+    me_resp.json.return_value = {
+        "user_id": "00000000-0000-0000-0000-000000000001",
+        "role": role,
+    }
+    with patch("requests.get", return_value=me_resp) as get:
+        at = app()
+        at.radio(key="view").set_value("Human Decision").run()
+        assert not at.exception
+        assert get.call_count == 1
+        assert get.call_args.args[0].endswith("/me")
+        assert at.selectbox(key="action").options == expected_actions
+        if role == "senior_analyst":
+            assert not any(
+                "REQUEST_MORE_INFO is restricted to the assigned analyst" in i.value
+                for i in at.info
+            )
+        # Subsequent rerun in same session does not re-call /me
+        at.run()
+        assert get.call_count == 1
+
+
+def test_decision_form_admin_cannot_decide() -> None:
+    me_resp = Mock(status_code=200)
+    me_resp.json.return_value = {
+        "user_id": "00000000-0000-0000-0000-000000000002",
+        "role": "admin",
+    }
+    with patch("requests.get", return_value=me_resp) as get:
+        at = app()
+        at.radio(key="view").set_value("Human Decision").run()
+        assert not at.exception
+        assert get.call_count == 1
+        assert any("Admins cannot decide" in i.value for i in at.info)
+        assert not at.selectbox
+
+
+def test_decision_form_403_maps_to_clear_message() -> None:
+    me_resp = Mock(status_code=200)
+    me_resp.json.return_value = {
+        "user_id": "00000000-0000-0000-0000-000000000003",
+        "role": "senior_analyst",
+    }
+    dec_resp = Mock(status_code=403)
+    dec_resp.headers = {}
+    with (
+        patch("requests.get", return_value=me_resp),
+        patch("requests.post", return_value=dec_resp),
+    ):
+        at = app()
+        at.radio(key="view").set_value("Human Decision").run()
+        at.button(key="submit_decision_btn").click().run()
+        assert not at.exception
+        assert any("HTTP 403" in e.value for e in at.error)
+        assert any(
+            "Your role is not authorized for this action." in i.value for i in at.info
+        )
+
+
+def test_decision_form_me_401_blocks_form() -> None:
+    me_resp = Mock(status_code=401)
+    me_resp.headers = {}
+    with patch("requests.get", return_value=me_resp):
+        at = app()
+        at.radio(key="view").set_value("Human Decision").run()
+        assert not at.exception
+        assert any("HTTP 401" in e.value for e in at.error)
+        assert not at.selectbox
+
+
+def test_status_display_map_covers_all_decision_statuses() -> None:
+    import ast
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    ui_tree = ast.parse((root / "ui/streamlit_app.py").read_text(encoding="utf-8"))
+    status_map: dict[str, str] | None = None
+    for node in ui_tree.body:
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            if node.target.id == "STATUS_DISPLAY_MAP" and node.value is not None:
+                status_map = ast.literal_eval(node.value)
+                break
+    assert status_map is not None
+    assert "CLOSED_MORE_INFO" in status_map
+    assert "MORE_INFO_REQUESTED" not in status_map
+
+    dec_tree = ast.parse(
+        (root / "src/meridian/review/decisions.py").read_text(encoding="utf-8")
+    )
+    written_statuses: set[str] = set()
+    for node in ast.walk(dec_tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if (
+                    isinstance(target, ast.Name)
+                    and target.id == "new_status"
+                    and isinstance(node.value, ast.Constant)
+                    and isinstance(node.value.value, str)
+                    and node.value.value
+                ):
+                    written_statuses.add(node.value.value)
+    assert written_statuses == {
+        "CLOSED_APPROVED",
+        "CLOSED_REJECTED",
+        "CLOSED_MORE_INFO",
+        "ESCALATED",
+    }
+    for st_code in written_statuses:
+        assert st_code in status_map and status_map[st_code].strip()
+

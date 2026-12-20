@@ -6,6 +6,7 @@ and structured audit trail views while preserving 100% of API behaviors,
 timeouts, role gates, and safety assertions.
 """
 
+import hashlib
 import json
 import os
 import uuid
@@ -32,8 +33,17 @@ STATUS_DISPLAY_MAP: dict[str, str] = {
     "CLOSED_APPROVED": "Closed (Approved)",
     "CLOSED_REJECTED": "Closed (Rejected)",
     "ESCALATED": "Escalated",
-    "MORE_INFO_REQUESTED": "More information requested",
+    "CLOSED_MORE_INFO": "More information requested",
 }
+
+ROLE_DECISION_ACTIONS: dict[str, list[str]] = {
+    "analyst": ["APPROVE", "REJECT", "ESCALATE", "REQUEST_MORE_INFO"],
+    "senior_analyst": ["APPROVE", "REJECT", "ESCALATE"],
+    "compliance_manager": ["APPROVE", "REJECT"],
+    "admin": [],
+}
+
+ALREADY_INVESTIGATED_MSG: str = "Already investigated — open the Report view."
 
 
 def show_request_failure(operation: str, response: requests.Response) -> None:
@@ -73,6 +83,8 @@ def get_case_store(case_id: str) -> dict[str, Any]:
     if case_id not in st.session_state["cases_data"]:
         st.session_state["cases_data"][case_id] = {
             "investigation": None,
+            "already_investigated": False,
+            "investigation_notice": None,
             "report": None,
             "copilot_draft": None,
             "audit_trail": None,
@@ -232,9 +244,13 @@ if current_view == "Case Intake":
             "Transaction ID (UUID; needed for transaction evidence)",
             value=str(uuid.uuid5(uuid.NAMESPACE_OID, "rahul_to_tech_sol_tx")),
             help=(
-                "Leaving this empty skips transaction analysis and produces "
-                "an incomplete investigation."
+                "Leaving Transaction ID empty skips transaction analysis, and "
+                "the investigation result will be INCOMPLETE_INSUFFICIENT_EVIDENCE."
             ),
+        )
+        st.caption(
+            "Without a Transaction ID, transaction analysis is skipped and the "
+            "investigation result will be INCOMPLETE_INSUFFICIENT_EVIDENCE."
         )
 
         submitted = st.form_submit_button("Create Case")
@@ -251,9 +267,9 @@ if current_view == "Case Intake":
 
                 if not txn_id.strip():
                     st.warning(
-                        "No Transaction ID: transaction evidence will be missing. "
-                        "This case cannot complete the seeded transaction "
-                        "demonstration."
+                        "No Transaction ID: transaction evidence will be missing "
+                        "and the investigation result will be "
+                        "INCOMPLETE_INSUFFICIENT_EVIDENCE."
                     )
                 resp = requests.post(
                     f"{API_BASE}/cases",
@@ -294,7 +310,8 @@ elif current_view == "Investigation":
         "risk signals, and synthesize findings."
     )
 
-    if st.button("Investigate"):
+    already_investigated = bool(case_store.get("already_investigated", False))
+    if st.button("Investigate", disabled=already_investigated):
         with st.spinner("Investigating..."):
             try:
                 resp = requests.post(
@@ -308,25 +325,69 @@ elif current_view == "Investigation":
                     record_session_action(case_id_input, "investigated")
                     investigation_status = inv_data.get("status")
                     if investigation_status == "COMPLETE":
-                        st.success("Investigation complete. Human review is required.")
+                        case_store["already_investigated"] = True
+                        case_store["investigation_notice"] = (
+                            "success",
+                            "Investigation complete. Human review is required.",
+                        )
+                        st.rerun()
                     elif investigation_status == "INCOMPLETE_INSUFFICIENT_EVIDENCE":
-                        st.warning("Investigation incomplete. Review missing evidence.")
+                        case_store["already_investigated"] = True
+                        case_store["investigation_notice"] = (
+                            "warning",
+                            "Investigation incomplete. Review missing evidence.",
+                        )
+                        st.rerun()
                     elif investigation_status == "FAILED":
+                        case_store["already_investigated"] = False
+                        case_store["investigation_notice"] = (
+                            "error",
+                            "Investigation failed. Check the audit trail.",
+                        )
                         st.error("Investigation failed. Check the audit trail.")
                     else:
-                        st.warning(
-                            "Completion is not confirmed. Check the audit trail."
+                        case_store["already_investigated"] = True
+                        case_store["investigation_notice"] = (
+                            "warning",
+                            "Completion is not confirmed. Check the audit trail.",
                         )
+                        st.rerun()
                 else:
+                    detail = ""
+                    if resp.status_code == 422:
+                        try:
+                            detail = str(resp.json().get("detail", ""))
+                        except ValueError:
+                            detail = ""
+                    if (
+                        resp.status_code == 422
+                        and "non-failed investigation run" in detail.lower()
+                    ):
+                        case_store["already_investigated"] = True
+                        case_store["investigation_notice"] = None
+                        st.rerun()
                     show_request_failure("Investigation", resp)
             except requests.RequestException:
                 show_connection_failure()
-    elif case_store.get("investigation"):
-        inv_status = case_store["investigation"].get("status")
-        plain_status = STATUS_DISPLAY_MAP.get(str(inv_status), str(inv_status))
-        st.info(
-            f"Last recorded investigation status in this session: **{plain_status}**"
-        )
+    else:
+        notice = case_store.get("investigation_notice")
+        if notice:
+            level, message = notice
+            if level == "success":
+                st.success(message)
+            elif level == "warning":
+                st.warning(message)
+            elif level == "error":
+                st.error(message)
+        elif case_store.get("investigation"):
+            inv_status = case_store["investigation"].get("status")
+            plain_status = STATUS_DISPLAY_MAP.get(str(inv_status), str(inv_status))
+            st.info(
+                f"Last recorded investigation status in this session: "
+                f"**{plain_status}**"
+            )
+        if already_investigated:
+            st.info(ALREADY_INVESTIGATED_MSG)
 
 
 # ==============================================================================
@@ -897,18 +958,61 @@ elif current_view == "Human Decision":
     st.caption(
         "APPROVE and REJECT require a COMPLETE investigation and a valid report "
         "with recommendations. Triage remains available for missing, incomplete "
-        "or failed investigations under your role permissions. Wait for active runs."
+        "or failed investigations under your role permissions. Wait for active runs. "
+        "Existing backend role checks govern every decision."
     )
-    st.info(
-        "REQUEST_MORE_INFO is restricted to the assigned analyst; a senior analyst "
-        "token alone does not permit it. Assignment administration is not available "
-        "in this demo. Existing backend role checks govern every decision."
+
+    token_hash = hashlib.sha256(api_token.encode("utf-8")).hexdigest()
+    me_info = (
+        st.session_state.get("me_info")
+        if st.session_state.get("me_token_hash") == token_hash
+        else None
     )
+    if me_info is None:
+        try:
+            me_resp = requests.get(
+                f"{API_BASE}/me",
+                headers=headers,
+                timeout=REQUEST_TIMEOUT,
+            )
+            if me_resp.status_code == 200:
+                me_data = me_resp.json()
+                me_info = {
+                    "user_id": me_data.get("user_id"),
+                    "role": me_data.get("role"),
+                }
+                st.session_state["me_token_hash"] = token_hash
+                st.session_state["me_info"] = me_info
+            else:
+                show_request_failure("Identity lookup", me_resp)
+                st.stop()
+        except requests.RequestException:
+            show_connection_failure()
+            st.stop()
+
+    current_role = str(me_info.get("role", ""))
+    allowed_actions = ROLE_DECISION_ACTIONS.get(current_role)
+    if allowed_actions is None:
+        st.error("Your role is not authorized to submit decisions.")
+        st.stop()
+    if current_role == "admin" or not allowed_actions:
+        st.info("Admins cannot decide.")
+        st.stop()
+    if current_role == "analyst":
+        st.info(
+            "Analyst actions require being assigned to this case. "
+            "Assignment administration is not available in this demo."
+        )
+    elif current_role == "compliance_manager":
+        st.caption("Compliance managers can approve or reject ESCALATED cases.")
+
+    if st.session_state.get("action") not in allowed_actions:
+        st.session_state.pop("action", None)
 
     with st.form("decision_form"):
         action = st.selectbox(
             "Action",
-            options=["APPROVE", "REJECT", "ESCALATE", "REQUEST_MORE_INFO"],
+            options=allowed_actions,
             key="action",
         )
         reason = st.text_input("Reason")
