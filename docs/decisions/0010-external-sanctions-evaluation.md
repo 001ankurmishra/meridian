@@ -1,6 +1,6 @@
 # ADR-0010: External Sanctions Evaluation Protocol (OpenSanctions Pairs)
 
-Status: Proposed
+Status: Accepted (maintainer: Ankur, 2026-12-21)
 Date: 2026-12-20
 
 ## Context
@@ -15,7 +15,7 @@ Date: 2026-12-20
   - From `https://www.opensanctions.org/licensing/` footer (linking to `https://creativecommons.org/licenses/by-nc/4.0/`):
     > `The data is licensed under the terms of Creative Commons 4.0 Attribution NonCommercial`
 
-## Decision (Proposed)
+## Decision
 
 Authorize a narrow, **offline evaluation-only exception** to ADR-0008 D1 and D12 solely to measure the existing F11 normalizer and exact-name matching rule on a deterministic sample of `pairs-20251209.json.gz`:
 

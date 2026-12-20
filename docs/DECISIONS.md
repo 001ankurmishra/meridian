@@ -54,7 +54,7 @@ What this makes easier, harder, or what it forecloses.
 | [ADR-0007](decisions/0007-authentication-model.md) | Authentication, authorization, and case visibility | Accepted (demo-grade scope; assignment administration deferred) |
 | [ADR-0008](decisions/0008-sanctions-watchlist-screening.md) | Sanctions/Watchlist Screening Approach (F11) | Accepted |
 | [ADR-0009](decisions/0009-policy-absolute-relevance-gate.md) | Prototype absolute similarity gate for policy retrieval | Accepted |
-| [ADR-0010](decisions/0010-external-sanctions-evaluation.md) | External sanctions evaluation protocol (OpenSanctions Pairs) | Proposed |
+| [ADR-0010](decisions/0010-external-sanctions-evaluation.md) | External sanctions evaluation protocol (OpenSanctions Pairs) | Accepted (Ankur, 2026-12-21) |
 
 Future ADRs (evidence model, orchestration-framework revisit, authentication model, event-driven-architecture reconsideration) should be added under `docs/decisions/` and listed here as they are written, following `docs/ROADMAP.md` phase triggers.
 
