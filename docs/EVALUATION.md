@@ -1199,3 +1199,69 @@ HELDOUT protocol or represent these labels as independently validated.
 - Output path: `docs/evaluation/external/opensanctions-pairs-v1.json`.
 - Contains ONLY: aggregate counts/metrics, DOB counts, stratification tables, `sample_manifest_hash`, `script_version`, `protocol_commit_sha`, `normalization_version`, `matching_rule_id`, `tier: "PROTOTYPE"`, and list of `pair_key_hash` entries (NO names, NO birth dates, NO raw entity IDs, NO raw rows).
 - Single run against the frozen protocol; if the runner crashes mid-run due to a code defect, fix the runner and rerun with this **unchanged** protocol. Never modify this protocol after viewing results.
+
+### Measured results and limits
+
+- **Run date:** 2026-12-21 (single execution against the frozen protocol above, zero retries).
+- **Methodology tier:** `PROTOTYPE` (not real-world sanctions screening performance or compliance effectiveness).
+- **Provenance:**
+  - Artifact: `docs/evaluation/external/opensanctions-pairs-v1.json` (aggregates, metadata, and `pair_key_hashes` only; no names, birth dates, entity IDs, or raw rows).
+  - Runner: `src/meridian/evaluation/external/opensanctions_pairs.py` (`script_version = "1.0.0"`, `matching_rule_id = "exact_norm_name_v1"`, `normalization_version = "v1"`).
+  - Protocol commit SHA: `d08a728ee9015ef3c3ac7c6405df783aa721e5fd` (`d08a728`); citation-correction commit SHA: `0c2cc3eb39f6d71a0ae04a1197af6721d63e3208` (`0c2cc3e`).
+  - Archive: `pairs-20251209.json.gz` (`409,088,814` bytes, `gzip -t` OK, MD5 base64 `U+dK/EFlDQ1AuxHYIbdDTQ==` matching CDN `x-goog-hash`, SHA-256 `4044cf5f6edb0d2cdccf11326063f905408224c3b2fe261baa0d779d80a0edd1`). License: **CC BY-NC 4.0** (non-commercial use only); raw archive stays strictly in ignored `scratch/` and is not committed.
+  - Sample manifest hash: `3e325f27f8e18338a5d30a8ccc1248b9f2add9edd585a4713b80ea799a64aa2d`.
+
+#### Population & Sampling Counts
+- Total rows streamed: `755,540` (`581,149` positive, `174,391` negative; `0` blank, `0` malformed, `0` ignored labels, `0` payload-key fallbacks).
+- Unique pair keys: `551,881` positive, `174,008` negative (`29,651` duplicate pair-key occurrences, including `27` cross-label duplicates; `1,892` duplicates skipped inside the selector).
+- Selected sample (`MAX_SAMPLE = 50,000`): `38,459` positive + `11,541` negative = `50,000` (`31,848` scored, `18,152` abstained).
+
+#### Confusion Counts & Rates (Non-Abstained Pairs, `n = 31,848`)
+
+| TP | FP | FN | TN | Precision | Recall | F1 (companion only, not headline) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 17,003 | 581 | 3,306 | 10,958 | 0.966959 (96.70%) | 0.837215 (83.72%) | 0.897422 (89.74%) |
+
+#### Controlled Abstentions by Reason (Excluded from `TP/FP/FN/TN`)
+
+| Reason code | Positive | Negative | Total |
+|---|---:|---:|---:|
+| `BOTH_NAMES_MISSING` | 17,778 | 1 | 17,779 |
+| `RIGHT_NAME_MISSING` | 372 | 1 | 373 |
+| `LEFT_NAME_MISSING` | 0 | 0 | 0 |
+| `BOTH_NAMES_EMPTY_AFTER_NORMALIZATION` | 0 | 0 | 0 |
+| `LEFT_NAME_EMPTY_AFTER_NORMALIZATION` | 0 | 0 | 0 |
+| `RIGHT_NAME_EMPTY_AFTER_NORMALIZATION` | 0 | 0 | 0 |
+| **Total** | **18,150** | **2** | **18,152** |
+
+Aggregate schema-type diagnostic (no row values printed) across all `755,540` archive rows explains the large `BOTH_NAMES_MISSING` share: FollowTheMoney relationship/edge records lack `name` and `alias` properties (primarily `Occupancy` 213,448 positive pairs, `Succession` 33,607, `Ownership` 2,392, `Family` 2,301, `Directorship` 2,099, and `UnknownLink` 395). Zero `BOTH_NAMES_MISSING` rows carried any checked name/identifier field (`name`, `alias`, `weakAlias`, `firstName`, `lastName`, `full`, `title`, `number`, `passportNumber`, `idNumber`). All `373` single-side missing-name abstentions in the sample occurred on `right` (`RIGHT_NAME_MISSING`); across the full archive, single-side missing-name records span `Company`, `Person`, `Organization`, `Position`, and `LegalEntity`.
+
+#### Script Stratification
+
+| Script class | TP | FP | FN | TN | Scored positives | Precision | Recall | Abstained (pos / neg) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `both_latin_only` | 7,903 | 380 | 1,451 | 3,496 | 9,354 | 0.954123 | 0.844879 | 0 / 0 |
+| `both_non_latin` | 5,296 | 149 | 974 | 5,460 | 6,270 | 0.972635 | 0.844657 | 0 / 0 |
+| `mixed_script_pair` | 3,804 | 52 | 881 | 2,002 | 4,685 | 0.986515 | 0.811953 | 0 / 0 |
+| `no_alpha` | 0 | 0 | 0 | 0 | 0 | `null` | `null` | 18,150 / 2 |
+
+#### Exact-Miss Diagnostics on `FN` Pairs (`total_fn = 3,306`)
+
+| Diagnostic category | Count | Share of FNs |
+|---|---:|---:|
+| `token_order_only_variant` (incl. 105 overlap) | 638 | 19.30% |
+| `punctuation_only_variant` (incl. 105 overlap) | 712 | 21.54% |
+| `both_token_order_and_punctuation` (overlap) | 105 | 3.18% |
+| `token_order_exclusive` | 533 | 16.12% |
+| `punctuation_exclusive` | 607 | 18.36% |
+| `other_miss` | 2,061 | 62.34% |
+
+#### DOB Comparison (Attribute Only, NOT a Gate)
+- Overall (`50,000`): `EQUAL = 6,678`, `DIFFERENT = 785`, `NOT_COMPARABLE = 42,537` (`missing_both = 33,132`, `missing_one = 2,917`, `multi_valued = 5,309`, `partial_or_unparseable = 1,179`).
+- By outcome (`EQUAL` / `DIFFERENT` / `NOT_COMPARABLE`): `TP` `5,935 / 67 / 11,001`; `FP` `1 / 9 / 571`; `FN` `680 / 14 / 2,612`; `TN` `61 / 695 / 10,202`; `ABSTAINED` `1 / 0 / 18,151`.
+
+#### Limits & Interpretation
+- **Expected misses are not defects:** `exact_norm_name_v1` intentionally performs exact equality after `NFKC -> casefold -> whitespace collapse` (`NORMALIZATION_VERSION = "v1"`). Misses from typos, transliteration, token reordering (`638` FNs), punctuation differences (`712` FNs), nicknames, diacritics, abbreviations, legal-suffix variants, and missing aliases (`other_miss`: `2,061` FNs) are expected out-of-scope false negatives for an exact matcher, not implementation defects.
+- **Not real-world screening performance:** This measures symmetric multi-name/alias overlap on a sampled snapshot of OpenSanctions record-linkage pairs across mixed FollowTheMoney entity types (`Person`, `Company`, `Organization`, `Position`, etc.), not just `Person` entities. In particular, `mixed_script_pair` recall (`81.20%`) benefits from cross-script aliases carried on **both** entities in OpenSanctions; runtime F11 screens a single customer name against watchlist aliases, so runtime cross-script recall would be lower whenever a customer provides only one script.
+- **External reference context only (not a target):** As recorded in §5 above, `arXiv:2603.11051` reports `91.33% F1` in its `v1` abstract (and NeurIPS poster abstract) for the production rule-based matcher and `85.80% F1 [84.8, 86.9]` in its `v3` body for `RegressionV1` (reason for difference not established). Both use different methods, splits, and pair definitions; neither is a target or pass/fail bar for `exact_norm_name_v1`.
+- **Non-commercial license:** Raw data is CC BY-NC 4.0 and is not committed, redistributed, or used inside the application or database.
