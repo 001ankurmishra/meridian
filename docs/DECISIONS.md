@@ -79,6 +79,7 @@ Future ADRs (evidence model, orchestration-framework revisit, authentication mod
 | `docs/OBSERVABILITY_AND_AUDIT.md` | Logging, tracing, audit requirements | **Mandatory** for agent execution / case-decision workflow changes |
 | `docs/TESTING.md` | Full testing taxonomy and safety-critical tests | **Mandatory, always** (to determine required coverage) |
 | `docs/DATA_AND_DATASET_STRATEGY.md` | Dataset sourcing, synthetic data rules, governance | Conditional — data ingestion/generation/fixture work |
+| `docs/SOURCE_APPROVAL_REGISTRY.md` | Policy source-approval registry, canonical byte framing, and DB verifier contract (M1) | Conditional — policy ingestion/registry/copilot provenance work |
 
 ---
 

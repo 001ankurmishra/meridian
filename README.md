@@ -11,6 +11,75 @@ Streamlit and a pinned local BGE embedding model. Structured financial analysis
 uses deterministic SQL/Python. RAG is limited to policy documents. There is no
 LLM-generated final decision or composite risk score.
 
+## System Architecture & Investigation Workflow
+
+Meridian strictly separates deterministic structured-data analysis from policy RAG retrieval, requiring authenticated human approval before any case can be closed:
+
+```mermaid
+flowchart TD
+    subgraph UI ["Human Investigator Interface"]
+        Investigator(["Human AML Investigator<br>(Senior Analyst / Analyst)"])
+        StreamlitUI["Streamlit Review Workspace<br>(Non-Authoritative Drafts & Evidence Panels)"]
+    end
+
+    subgraph API ["FastAPI Modular Monolith"]
+        AuthBoundary["Auth & Visibility Boundary<br>(Bearer Token SHA-256 & Case RBAC)"]
+
+        subgraph Orchestrator ["Investigation Pipeline"]
+            TxAgent["TransactionAgent<br>(Deterministic SQL/Python Metrics)"]
+            GraphAgent["GraphAgent<br>(In-Memory NetworkX Graph Traversal)"]
+            SanctionsAgent["SanctionsAgent<br>(Exact Normalized-Name Synthetic Watchlist Match)"]
+            PolicyAgent["PolicyAgent<br>(Hybrid FTS + pgvector RAG & Cosine Gate)"]
+            ReportAgent["ReportAgent<br>(Fact→Signal→Interpretation Synthesis)"]
+            MockCopilot["Supplementary Copilot<br>(Offline Deterministic MockProvider)"]
+        end
+
+        DecisionEngine["Human Decision Gate<br>(State Transition Enforcement)"]
+        AuditService["Audit Trail Service<br>(Append-Only Event Assembly)"]
+    end
+
+    subgraph Storage ["PostgreSQL 16 + pgvector"]
+        DB_Relational[("Structured Tables<br>Customers, Accounts, Transactions")]
+        DB_Graph[("Graph Adjacency<br>Relationship Edges")]
+        DB_Vector[("Policy Vectors<br>BGE Embeddings & Chunks")]
+        DB_Audit[("Audit & Investigation Records<br>Cases, Evidence, Audit Events")]
+    end
+
+    Investigator -->|"Authenticate & Review"| StreamlitUI
+    StreamlitUI -->|"HTTP API (Bearer Token)"| AuthBoundary
+    AuthBoundary --> Orchestrator
+
+    TxAgent -->|"Query Transactions"| DB_Relational
+    GraphAgent -->|"Traverse Relationships"| DB_Graph
+    SanctionsAgent -->|"Screen Entities"| DB_Relational
+    PolicyAgent -->|"Vector Distance & FTS"| DB_Vector
+
+    TxAgent --> ReportAgent
+    GraphAgent --> ReportAgent
+    SanctionsAgent --> ReportAgent
+    PolicyAgent --> ReportAgent
+    ReportAgent -.-> MockCopilot
+
+    ReportAgent -->|"Persist Evidence & Report"| DB_Audit
+
+    Investigator -->|"Submit Decision (APPROVE / REJECT)"| DecisionEngine
+    DecisionEngine -->|"Enforce Role/State Gate & Log Event"| DB_Audit
+    AuditService -->|"Reconstruct Lineage"| DB_Audit
+    AuditService -->|"Return Audit Trail"| StreamlitUI
+```
+
+## Portfolio & Evidence Navigation
+
+| Documentation / Evidence Asset | Description |
+| :--- | :--- |
+| **[Evidence Summary](docs/portfolio/evidence-summary.md)** | One-page summary of verified test baselines, CI runs, and evaluation results. |
+| **[Defensible Claims Sheet](docs/portfolio/claims-sheet.md)** | Verified resume/interview claims, required qualifications, and explicit non-claims. |
+| **[Screenshot Capture Guide](docs/portfolio/screenshot-guide.md)** | Visual verification checklist and manual capture instructions for the running UI (screenshots pending capture). |
+| **[System Architecture](docs/ARCHITECTURE.md)** | Detailed agent contracts, tool permissions, and modular monolith design. |
+| **[Authentication & RBAC](docs/decisions/0007-authentication-model.md)** | Bearer token lifecycle, SHA-256 storage, and case visibility authorization model. |
+| **[Evaluation Protocol](docs/EVALUATION.md)** | Synthetic evaluation benchmarks, held-out test splits, and cosine gate calibration. |
+| **[Technical Closure & Verification](docs/ROADMAP.md)** | Phase 0–3 closure record, exact CI run metrics, and deferred items inventory. |
+
 ## Local Docker demonstration
 
 Requirements: Docker Compose, network access for the initial image/model download,

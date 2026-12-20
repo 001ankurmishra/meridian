@@ -1,6 +1,6 @@
 # ADR-0003: LLM Provider Abstraction
 
-Status: Proposed (deferred) — no live provider is implemented; only an offline MockProvider path exists. Note (2026-11-07 technical closure): Live LLM integration is deferred; no live provider is selected or implemented in the repository, and only the offline MockProvider path exists.
+Status: Proposed (deferred) — no live provider is enabled or wired; runtime endpoints use only the offline `MockProvider`. A disabled, synthetic-only OpenAI Responses REST adapter (`src/meridian/copilot/openai_pilot.py`, `APPROVED_PILOT_ID=None`) exists unwired in the repository. Note (2026-11-07 technical closure): Live LLM integration is deferred; no live provider is selected, enabled, or wired.
 Date: Initial documentation pass (project inception)
 
 ## Context
@@ -88,4 +88,4 @@ logging, provider credentials, and budget ledger initialization.
 
 ## Closure status note (2026-11-07) — still Proposed (deferred)
 
-Status remains **Proposed (deferred)**. Live LLM integration is out of scope and deferred. No live provider is implemented or accepted in the codebase; only the offline `MockProvider` path exists for supplementary extractive drafts.
+Status remains **Proposed (deferred)**. Live LLM integration is out of scope and deferred. No live provider is accepted, enabled, or wired to any runtime endpoint; a disabled, synthetic-only OpenAI Responses REST adapter (`src/meridian/copilot/openai_pilot.py`, `APPROVED_PILOT_ID=None`) exists unwired, while runtime endpoints use only the offline `MockProvider` path for supplementary extractive drafts.

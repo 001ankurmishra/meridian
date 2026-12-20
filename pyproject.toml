@@ -65,7 +65,7 @@ follow_imports_for_stubs = true
 [tool.uv]
 constraint-dependencies = [
     "certifi>=2026.10.19",
-    "filelock>=4.2.1",
+    "filelock>=4.3.0",
     "setuptools>=84.1.0",
     "urllib3>=2.8.0",
     "pillow>=13.0.0",

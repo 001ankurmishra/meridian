@@ -29,15 +29,17 @@ For every agent/tool invocation and every human decision, capture (fields map to
 - Human decisions (who, what action, when, and any required reason text)
 
 **F8 Human Decision Audit Shape:**
-For human decisions, the `input_summary` MUST contain:
-- `decision`: The requested action (e.g. "APPROVE", "REJECT", "REQUEST_MORE_INFO", "ESCALATE")
+For human decisions, the `input_summary` contains:
+- `requested_action`: The requested action (e.g. "APPROVE", "REJECT", "REQUEST_MORE_INFO", "ESCALATE")
 - `reason`: The justification text provided by the analyst (required for REJECT/REQUEST_MORE_INFO)
-The `output_summary` MUST contain:
-- `previous_status`: The case status prior to the decision
-- `new_status`: The case status after the decision
+- `investigation_status`: Snapshot of the selected investigation run's status (or null if none)
+The `output_summary` contains:
+- `from_status`: The case status prior to the decision
+- `to_status`: The case status after the decision
+- `closed_at_action`: One of `set`, `overwritten`, `cleared`, or `unchanged`
 
 **F9 `tool_calls` Convention:**
-`agent_runs.tool_calls` is populated by the dispatch layer (`orchestration.transaction_agent_dispatch`, `orchestration.policy_agent_dispatch`, `orchestration.graph_agent_dispatch`) with a coarse, static, per-agent-run summary of the tool(s)/quer(ies) that agent is documented to invoke — not a live, per-statement trace of an individual invocation. `orchestration.agent_run_tracking.record_agent_run()` accepts this as an explicit keyword-only `tool_calls` argument (`None` default, stored as an empty object) and never fabricates a value on its own; only a caller with direct knowledge of what the wrapped function does may supply one.
+`agent_runs.tool_calls` is populated by the dispatch layer (`orchestration.transaction_agent_dispatch`, `orchestration.policy_agent_dispatch`, `orchestration.graph_agent_dispatch`, `orchestration.sanctions_agent_dispatch`) with a coarse, static, per-agent-run summary of the tool(s)/quer(ies) that agent is documented to invoke — not a live, per-statement trace of an individual invocation. `orchestration.agent_run_tracking.record_agent_run()` accepts this as an explicit keyword-only `tool_calls` argument (`None` default, stored as an empty object) and never fabricates a value on its own; only a caller with direct knowledge of what the wrapped function does may supply one.
 
 **Do not log more than necessary.** PII and sensitive values are redacted at the logging boundary (`docs/SECURITY.md` §4), not left to individual call sites to decide inconsistently.
 
