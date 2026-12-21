@@ -10,3 +10,13 @@ REPORTED · PROTOTYPE · synthetic. No real-world AML detection performance esta
 3. Kaggle release notices remain unchecked and publisher checksums unverified.
 4. The offline pip-audit was incomplete. An online check remains pending.
 5. Independent retrieval review remains pending.
+
+## Manual probe, 11 queries, seeded synthetic data
+
+This was a manual probe, not a benchmark. On seeded synthetic cases, name
+screening missed typo, reordered-name, hyphen, accent, Cyrillic, zero-width
+character and middle-name variants. Policy search answered topics absent from
+its four documents, including splitting payments, a crypto mixer and
+trade-based laundering. It was silent on a Hindi query about a sudden large
+transfer. These observations are limited to this probe and do not change
+runtime rules, thresholds or evaluation results.
