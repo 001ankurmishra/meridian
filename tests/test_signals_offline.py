@@ -82,3 +82,39 @@ def test_aggregate_only():
     assert result["signal"]["auc"] == 1
     assert result["amount"]["auc"] == 0.5
     assert result["verdict"] == "inconclusive"
+
+
+def test_streaming_export(tmp_path, monkeypatch):
+    import json
+
+    from meridian.evaluation.external import transaction_v1 as runner
+
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    monkeypatch.setattr(runner, "OUTPUT", tmp_path / "results.json")
+    monkeypatch.setattr(runner, "verified", lambda *_: "0" * 64)
+    monkeypatch.setattr(runner, "selected", lambda key: key != "unused")
+    (tmp_path / "39841687.csv").write_text(
+        "AlertID,Date,Outcome\nprivate1,2020-01-04,Report\n"
+        "private2,2020-01-04,Dismiss\nunused,2020-01-04,Report\n"
+        "private3,2020-01-04,Report\nprivate4,2020-01-04,Dismiss\n"
+    )
+    (tmp_path / "39841711.csv").write_text(
+        "AlertID,Timestamp,Entry,Type,Size\n"
+        "private1,2020-01-03 00:00:00,Debit,Wire,1\n"
+        "private2,2020-01-01 00:00:00,Credit,Wire,1\n"
+        "private1,2020-01-02 00:00:00,Debit,Wire,0\n"
+        "private1,2020-01-03 00:00:00,Debit,Wire,3\n"
+        "private2,2020-01-03 00:00:00,Debit,Wire,2\n"
+        "private3,2020-01-04 00:00:00,Debit,Wire,2\n"
+        "private4,2020-01-03 00:00:00,Debit,Wire,2\n"
+    )
+    runner.run()
+    raw = runner.OUTPUT.read_text()
+    assert all(token not in raw for token in ("private", "unused", "Wire", "2020-01"))
+    data = json.loads(raw)["SynthAML"]
+    assert data["coverage"] == 0.5
+    assert data["counts"]["short_history_Dismiss"] == 1
+    assert data["counts"]["no_prior_debit_Report"] == 1
+    assert data["counts"]["reserved_Report"] == 1
+    for method in ("signal", "amount"):
+        assert data["transaction_velocity"][method]["auc"] == 1

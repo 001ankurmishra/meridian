@@ -1275,3 +1275,37 @@ Aggregate schema-type diagnostic (no row values printed) across all `755,540` ar
 six cells, exact inputs, eligibility, split and paired tests. PROTOTYPE only.
 Primary endpoint is the 5% precision gain against the stronger of random
 and amount-only on matched support. No fitting, calibration or pooling.
+
+### Measured results and limits
+
+2026-12-21 · PROTOTYPE · protocol 57f3151cd8e25b41a794b40cafae1a3115ba2e5f.
+[Aggregate export](evaluation/external/transaction-signals-v1.json) includes
+the CSV SHA-256s, split counts, tie bounds and paired bootstrap intervals.
+Both plain CSVs matched Figshare byte lengths and MD5. The offline runner
+meridian.evaluation.external.transaction_v1 reads the two numeric file IDs
+with .csv suffix under scratch/ext2 and refuses to overwrite the export.
+
+SynthAML supplied 20,000 alerts. Of 9,994 selected (1,667 Report, 8,327
+Dismiss), 67 lacked a prior debit and 43 had insufficient observation.
+Scored 9,884 (1,652 Report, 8,232 Dismiss), 98.899% coverage. Velocity
+AP 0.17945 and ROC-AUC 0.52675 (95% CI 0.51150–0.54265). Amount-only
+AP 0.16437 and ROC-AUC 0.50081 (0.48531–0.51600). Random precision
+16.714%. All 2,000 paired alert-history resamples were valid.
+
+|Budget|k|Velocity precision|Recall|Lift|Amount-only precision|95% gain interval, percentage points|
+|---|---:|---:|---:|---:|---:|---:|
+|1%|99|18.990%|1.138%|1.136|10.101%|−4.887 to +10.361|
+|5% primary|495|19.735%|5.913%|1.181|15.152%|−0.720 to +6.208|
+|10%|989|18.582%|11.125%|1.112|14.762%|−0.369 to +4.100|
+
+SynthAML velocity (PROXY) showed **no demonstrated value** at every budget.
+All lower bounds crossed zero despite positive point gains. The alert-linked
+debit count differs from runtime customer velocity. Alert selection limits
+generalization. Report/Dismiss are synthetic dispositions. Amount deviation
+is UNAVAILABLE on standardized log amounts. Beneficiary age is UNAVAILABLE
+for both datasets because registration dates are absent.
+
+IBM RUN NOT PERFORMED (no Kaggle access). Both IBM amount and velocity
+are unmeasured PROXY cells. Small has about ten days of history and no
+customer ownership mapping. See [manual access](evaluation/external/IBM-HOW-TO.md).
+No pooling, fitted score, calibration or real-world detection claim.

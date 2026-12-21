@@ -1,7 +1,7 @@
 """Offline-only ADR-0011. Inputs grouped by owner and sorted by time."""
 
 from collections import deque
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from datetime import datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
@@ -60,7 +60,7 @@ def alert_proxy(
 
 
 def aggregate(
-    samples: list[tuple[str, int, int, Decimal]], draws: int = 2000
+    samples: Sequence[tuple[str, int, int | Decimal, Decimal]], draws: int = 2000
 ) -> dict[str, object]:
     """Each row has cluster, truth, signal and amount-only comparator."""
     import numpy as np
@@ -95,6 +95,9 @@ def aggregate(
             recall=expected / hits[-1],
             k=k,
             lift=expected / k * ends[-1] / hits[-1],
+            recall_low=(hits[cut] - np.minimum(remaining, pos[cut])) / hits[-1],
+            recall_high=(hits[cut] - np.maximum(0, remaining - total[cut] + pos[cut]))
+            / hits[-1],
             precision_low=(hits[cut] - np.minimum(remaining, pos[cut])) / k,
             precision_high=(
                 hits[cut] - np.maximum(0, remaining - total[cut] + pos[cut])
@@ -134,6 +137,11 @@ def aggregate(
         "signal": {k: v.tolist() for k, v in observed.items()},
         "amount": {k: v.tolist() for k, v in reference.items()},
         "prevalence": float(y.mean()),
+        "random_precision": float(y.mean()),
+        "random_recall": (observed["k"] / len(y)).tolist(),
+        "precision_gain": (
+            observed["precision"] - np.maximum(reference["precision"], y.mean())
+        ).tolist(),
         "valid_draws": len(intervals),
         "ci95_signal_auc_amount_auc_gain_1_5_10": bounds,
         "verdicts": verdicts,
