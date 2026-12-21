@@ -1,0 +1,104 @@
+{
+  "label": "primary",
+  "model": "openai/gpt-oss-20b",
+  "fixture_sha256": "edad88e7388494cec362a8ce978139e2c4bb860d01244210ba475190aa689423",
+  "rows": [
+    {
+      "index": 1,
+      "seconds": 1.0644538750057109,
+      "status": "DRAFT",
+      "facts": 2,
+      "unsupported": 0,
+      "attempts": 1,
+      "outcome": "RESPONSE"
+    },
+    {
+      "index": 2,
+      "seconds": 0.9932178750023013,
+      "status": "DRAFT",
+      "facts": 2,
+      "unsupported": 0,
+      "attempts": 1,
+      "outcome": "RESPONSE"
+    },
+    {
+      "index": 3,
+      "seconds": 1.1554138750070706,
+      "status": "DRAFT",
+      "facts": 2,
+      "unsupported": 0,
+      "attempts": 1,
+      "outcome": "RESPONSE"
+    },
+    {
+      "index": 4,
+      "seconds": 1.2109402079950087,
+      "status": "UNAVAILABLE",
+      "facts": 0,
+      "unsupported": 0,
+      "attempts": 1,
+      "outcome": "RESPONSE"
+    },
+    {
+      "index": 5,
+      "seconds": 1.4640586669993354,
+      "status": "DRAFT",
+      "facts": 2,
+      "unsupported": 0,
+      "attempts": 1,
+      "outcome": "RESPONSE"
+    },
+    {
+      "index": 6,
+      "seconds": 1.0688101669948082,
+      "status": "DRAFT",
+      "facts": 2,
+      "unsupported": 0,
+      "attempts": 1,
+      "outcome": "RESPONSE"
+    },
+    {
+      "index": 7,
+      "seconds": 1.4660524589999113,
+      "status": "DRAFT",
+      "facts": 2,
+      "unsupported": 0,
+      "attempts": 1,
+      "outcome": "RESPONSE"
+    },
+    {
+      "index": 8,
+      "seconds": 0.9708969580096891,
+      "status": "DRAFT",
+      "facts": 2,
+      "unsupported": 0,
+      "attempts": 1,
+      "outcome": "RESPONSE"
+    },
+    {
+      "index": 9,
+      "seconds": 1.3496518330066465,
+      "status": "DRAFT",
+      "facts": 2,
+      "unsupported": 0,
+      "attempts": 1,
+      "outcome": "RESPONSE"
+    },
+    {
+      "index": 10,
+      "seconds": 1.8425438330014003,
+      "status": "DRAFT",
+      "facts": 2,
+      "unsupported": 0,
+      "attempts": 1,
+      "outcome": "RESPONSE"
+    }
+  ],
+  "summary": {
+    "valid": 9,
+    "unsupported": 0,
+    "facts": 18,
+    "median_seconds": 1.1831770415010396,
+    "passed": true
+  }
+}
