@@ -1,5 +1,7 @@
 # Product, UX, Technical & Interaction Design — Project Meridian
 
+Design requirements describe intended behavior. Treat unverified controls as PLANNED. See [current status](STATE.md) for implementation evidence.
+
 **Read every coding session?** Conditionally — yes for any frontend/UX work or report-generation formatting.
 
 ---
@@ -10,7 +12,11 @@ Meridian should feel like an **investigation workspace**, not a chatbot. An anal
 
 ---
 
-## 2. Core Workspace Layout
+## 2. Workspace
+
+IMPLEMENTED in [Streamlit](../ui/streamlit_app.py) are Case Intake, Investigation, Report, Audit Trail and Human Decision views. Fetch Report requests a supplementary draft for eligible runs. Expand the draft to review source IDs and limitations. The hosted label identifies AI generation. The authoritative report remains visible on draft failure.
+
+### PLANNED layout
 
 A case view surfaces, per the brief's UX goals (organized here into a concrete layout):
 
@@ -52,7 +58,7 @@ This is a hard design requirement, not a nice-to-have:
 
 ---
 
-## 4. Transaction Graph View
+## 4. PLANNED Transaction Graph View
 
 - Interactive node/edge graph (nodes: customers/accounts/beneficiaries/devices; edges: transfers/relationships), built from `graph_relationships`.
 - Edge weight/thickness reflects transaction amount or frequency; node color reflects entity risk signal, not raw AI confidence (avoid conflating "this account looks risky" with "the AI is confident").
@@ -63,6 +69,8 @@ This is a hard design requirement, not a nice-to-have:
 
 ## 5. Human Decision Controls
 
+[Decision enforcement](../src/meridian/review/decisions.py) additionally permits a compliance manager or senior analyst to approve or reject an ESCALATED case. Escalation changes status without an automatic assignment or notification.
+
 Four explicit actions, each requiring the acting analyst's identity to be recorded (`docs/OBSERVABILITY_AND_AUDIT.md`):
 
 | Action | Effect | Who can perform |
@@ -70,7 +78,7 @@ Four explicit actions, each requiring the acting analyst's identity to be record
 | Approve | Marks case `CLOSED_APPROVED`; recommendation accepted | Assigned analyst (if OPEN/IN_REVIEW/CLOSED_MORE_INFO) or senior analyst |
 | Reject | Marks case `CLOSED_REJECTED`; recommendation rejected with required reason text | Assigned analyst (if OPEN/IN_REVIEW/CLOSED_MORE_INFO) or senior analyst |
 | Request More Info | Marks case `CLOSED_MORE_INFO`; records what is missing without automatically starting or extending a run | Assigned analyst only |
-| Escalate | Marks case `ESCALATED`; routes to compliance manager | Assigned analyst (if OPEN/IN_REVIEW/CLOSED_MORE_INFO) or senior analyst |
+| Escalate | Marks case `ESCALATED`; available for escalated review | Assigned analyst (if OPEN/IN_REVIEW/CLOSED_MORE_INFO) or senior analyst |
 
 **Maintainer-approved investigation prerequisites (2026-10-26):**
 - APPROVE and REJECT both require exactly one supported COMPLETE investigation,

@@ -371,9 +371,10 @@ def _load_package(
             ).first()
             if allowed is None:
                 raise ValueError("UNAVAILABLE")
-            return package_report(
-                assemble_report(conn, run_id), case_id, run_id, conn=conn
-            )
+            report = assemble_report(conn, run_id)
+            if report.is_synthetic is not True:
+                raise ValueError("SYNTHETIC_ONLY")
+            return package_report(report, case_id, run_id, conn=conn)
 
 
 class StrictModel(BaseModel):
@@ -454,8 +455,7 @@ async def generate_draft(
 ) -> DraftResult:
     """Fail closed without logging raw output/errors or changing report state.
 
-    Async adapters must honor cancellation; future live adapters additionally need
-    transport deadlines. The bundled adapter is deterministic and offline only.
+    Async adapters must honor cancellation and enforce transport deadlines.
     """
     start = time.monotonic()
     reason = "VALIDATION_FAILED"

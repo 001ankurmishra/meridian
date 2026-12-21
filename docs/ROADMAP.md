@@ -1,5 +1,7 @@
 # Implementation Roadmap — Project Meridian
 
+Dated milestones describe past snapshots. The 2026-11-07 LLM deferral was superseded by [ADR-0003](decisions/0003-llm-provider-abstraction.md) on 2026-12-21. Future phases are PLANNED. See [current status](STATE.md) for implementation evidence.
+
 **Read every coding session?** Reference document — check the current phase before proposing new scope.
 
 ---
@@ -183,8 +185,8 @@ Phases 0–3 are closed as PROTOTYPE-GRADE with honest documented limitations. P
 **What is explicitly N/A or deferred:**
 - OpenTelemetry tracing across agent chains and monitoring dashboards: DEFERRED (prototype relies on structured JSON logging and append-only PostgreSQL `audit_events`).
 - Model monitoring: N/A (no live or calibrated production ML model exists).
-- LLM retry/backoff: N/A (no live LLM calls exist in the system).
-- Live LLM integration: DEFERRED (ADR-0003 remains Proposed; only the offline `MockProvider` path exists).
+- At that checkpoint no live draft calls were wired, so there was no LLM retry behavior.
+- At that checkpoint ADR-0003 was proposed and only the offline mock was wired.
 - React investigation workspace: DEFERRED (Streamlit remains the demonstration interface).
 - Adverse media analysis (F12): DEFERRED (design TBD; curated corpus unavailable).
 - Composite risk score calibration: DEFERRED (gated on ADR-0005 G1 external labeled dataset; prototype scoring only).

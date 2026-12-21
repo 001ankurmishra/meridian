@@ -1,0 +1,448 @@
+[
+  {
+    "package": {
+      "case_id": "e2b1aaff-b939-50a0-9a9f-d37dec7e31b9",
+      "limitations": [
+        "Synthetic excerpts only. Other content omitted. Review the complete report and its limitations."
+      ],
+      "package_hash": "4bf174a8403c6eed6c5e1b570d9ccdeed1dadaa51637cd0929766b4618aa486a",
+      "passages": [
+        {
+          "confidence": "RECORDED",
+          "evidence_ids": [
+            "9fdd61de-b1c4-54f2-b4a4-2aeee4ec8af8"
+          ],
+          "finding_ids": [
+            "adf1f582-0fe1-5362-989c-689c119a23b7"
+          ],
+          "kind": "observed_fact",
+          "passage_id": "adf1f582-0fe1-5362-989c-689c119a23b7:observed_fact",
+          "text": "Graph cycle: 3 directed TRANSACTED_WITH relationship(s) form a cycle through the account."
+        },
+        {
+          "confidence": "RECORDED",
+          "evidence_ids": [
+            "9fdd61de-b1c4-54f2-b4a4-2aeee4ec8af8"
+          ],
+          "finding_ids": [
+            "adf1f582-0fe1-5362-989c-689c119a23b7"
+          ],
+          "kind": "derived_signal",
+          "passage_id": "adf1f582-0fe1-5362-989c-689c119a23b7:derived_signal",
+          "text": "A cyclic sequence of transactions exists starting and ending at the account."
+        }
+      ],
+      "run_id": "2ac0aced-b690-5972-b641-10b06980051f",
+      "run_status": "COMPLETE"
+    },
+    "required": [
+      "adf1f582-0fe1-5362-989c-689c119a23b7:observed_fact",
+      "adf1f582-0fe1-5362-989c-689c119a23b7:derived_signal"
+    ]
+  },
+  {
+    "package": {
+      "case_id": "a59671b9-b4e3-5061-80b6-d87f13aacfb2",
+      "limitations": [
+        "Synthetic excerpts only. Other content omitted. Review the complete report and its limitations."
+      ],
+      "package_hash": "719428cc2394c0bfabfcffd9d92df7ce64ff4844b78114bcf7432cc359817fe2",
+      "passages": [
+        {
+          "confidence": "RECORDED",
+          "evidence_ids": [
+            "e8404dfa-89cd-5c85-b32d-663cdc7ecae3"
+          ],
+          "finding_ids": [
+            "78ab1a6e-3b00-5282-95fc-75eb7d0c4d0c"
+          ],
+          "kind": "derived_signal",
+          "passage_id": "78ab1a6e-3b00-5282-95fc-75eb7d0c4d0c:derived_signal",
+          "text": "An outbound sequence of transactions extends from the account."
+        },
+        {
+          "confidence": "RECORDED",
+          "evidence_ids": [
+            "e8404dfa-89cd-5c85-b32d-663cdc7ecae3"
+          ],
+          "finding_ids": [
+            "78ab1a6e-3b00-5282-95fc-75eb7d0c4d0c"
+          ],
+          "kind": "observed_fact",
+          "passage_id": "78ab1a6e-3b00-5282-95fc-75eb7d0c4d0c:observed_fact",
+          "text": "Graph chain: a directed TRANSACTED_WITH outbound chain of depth 1 was found from the account."
+        }
+      ],
+      "run_id": "20dedf9b-7db2-5dc2-868a-5f0f7ae32527",
+      "run_status": "COMPLETE"
+    },
+    "required": [
+      "78ab1a6e-3b00-5282-95fc-75eb7d0c4d0c:observed_fact",
+      "78ab1a6e-3b00-5282-95fc-75eb7d0c4d0c:derived_signal"
+    ]
+  },
+  {
+    "package": {
+      "case_id": "d602882c-8488-52b2-8132-98801de2e4a5",
+      "limitations": [
+        "Synthetic excerpts only. Other content omitted. Review the complete report and its limitations."
+      ],
+      "package_hash": "4cb39b4e2e6ef01348e015d4330e12de8f668663b1c71c99f457c41d26f0687a",
+      "passages": [
+        {
+          "confidence": "RECORDED",
+          "evidence_ids": [
+            "b8ab0c75-52b0-53c7-b252-ec4a8d3c8b10"
+          ],
+          "finding_ids": [
+            "152b6721-260a-5137-946e-2b0bf742184e"
+          ],
+          "kind": "observed_fact",
+          "passage_id": "152b6721-260a-5137-946e-2b0bf742184e:observed_fact",
+          "text": "Transaction 1b672264-6b5a-5611-b286-f8dc5d8d6db6 from source account c2798a0b-1a71-5a01-ac88-3037222a56f2 has a recorded amount of 300 INR."
+        },
+        {
+          "confidence": "RECORDED",
+          "evidence_ids": [
+            "b8ab0c75-52b0-53c7-b252-ec4a8d3c8b10"
+          ],
+          "finding_ids": [
+            "152b6721-260a-5137-946e-2b0bf742184e"
+          ],
+          "kind": "derived_signal",
+          "passage_id": "152b6721-260a-5137-946e-2b0bf742184e:derived_signal",
+          "text": "The recorded amount is 3 times the mean amount (100 INR) of 8 outgoing transaction(s) from the customer's accounts in the 90 days before this transaction."
+        }
+      ],
+      "run_id": "9045e6da-4f70-52ef-870a-eed31baad492",
+      "run_status": "COMPLETE"
+    },
+    "required": [
+      "152b6721-260a-5137-946e-2b0bf742184e:observed_fact",
+      "152b6721-260a-5137-946e-2b0bf742184e:derived_signal"
+    ]
+  },
+  {
+    "package": {
+      "case_id": "07bd0a08-4851-5221-884d-bd5ddac0601c",
+      "limitations": [
+        "Synthetic excerpts only. Other content omitted. Review the complete report and its limitations."
+      ],
+      "package_hash": "48849818cc705a26716ddd66594971624854ac5ec4b4a41f0e16b83c1ee9fe10",
+      "passages": [
+        {
+          "confidence": "RECORDED",
+          "evidence_ids": [
+            "a87900ca-8ded-516c-996f-b0054b5a9b03"
+          ],
+          "finding_ids": [
+            "077f7215-a9c5-5f36-b1e4-c2a7ddef196a"
+          ],
+          "kind": "derived_signal",
+          "passage_id": "077f7215-a9c5-5f36-b1e4-c2a7ddef196a:derived_signal",
+          "text": "The recorded amount is 4 times the mean amount (100 INR) of 9 outgoing transaction(s) from the customer's accounts in the 90 days before this transaction."
+        },
+        {
+          "confidence": "RECORDED",
+          "evidence_ids": [
+            "a87900ca-8ded-516c-996f-b0054b5a9b03"
+          ],
+          "finding_ids": [
+            "077f7215-a9c5-5f36-b1e4-c2a7ddef196a"
+          ],
+          "kind": "observed_fact",
+          "passage_id": "077f7215-a9c5-5f36-b1e4-c2a7ddef196a:observed_fact",
+          "text": "Transaction 83efc5bb-1c8c-5991-bf6a-7c647a8f9a0e from source account 85925067-b8ef-53dc-bcc7-d462cb16e41a has a recorded amount of 400 INR."
+        }
+      ],
+      "run_id": "8f4901a0-2652-562f-8b28-74cb5d9afd3c",
+      "run_status": "COMPLETE"
+    },
+    "required": [
+      "077f7215-a9c5-5f36-b1e4-c2a7ddef196a:observed_fact",
+      "077f7215-a9c5-5f36-b1e4-c2a7ddef196a:derived_signal"
+    ]
+  },
+  {
+    "package": {
+      "case_id": "07522afb-7ae5-5155-8904-9336a6eddf3a",
+      "limitations": [
+        "Synthetic excerpts only. Other content omitted. Review the complete report and its limitations."
+      ],
+      "package_hash": "a07457ce55805b14277ff19321147f89db4cedf9735da7561dbee9e41fe557e0",
+      "passages": [
+        {
+          "confidence": "RECORDED",
+          "evidence_ids": [
+            "af9a001a-6ab2-5051-896e-4cc89e461dd4"
+          ],
+          "finding_ids": [
+            "e291de03-f476-5cac-a2a4-011f9bde2a56"
+          ],
+          "kind": "observed_fact",
+          "passage_id": "e291de03-f476-5cac-a2a4-011f9bde2a56:observed_fact",
+          "text": "Graph cycle: 7 directed TRANSACTED_WITH relationship(s) form a cycle through the account."
+        },
+        {
+          "confidence": "RECORDED",
+          "evidence_ids": [
+            "af9a001a-6ab2-5051-896e-4cc89e461dd4"
+          ],
+          "finding_ids": [
+            "e291de03-f476-5cac-a2a4-011f9bde2a56"
+          ],
+          "kind": "derived_signal",
+          "passage_id": "e291de03-f476-5cac-a2a4-011f9bde2a56:derived_signal",
+          "text": "A cyclic sequence of transactions exists starting and ending at the account."
+        },
+        {
+          "confidence": "RECORDED",
+          "evidence_ids": [
+            "5108ad80-49e4-5663-9814-c8196be3430a"
+          ],
+          "finding_ids": [
+            "0947c800-5779-5363-8af8-dbd5ce7df4f7"
+          ],
+          "kind": "observed_fact",
+          "passage_id": "0947c800-5779-5363-8af8-dbd5ce7df4f7:observed_fact",
+          "text": "Transaction velocity: 5 outgoing transaction(s) from the customer's accounts occurred in the 24-hour window ending at the alerted transaction."
+        }
+      ],
+      "run_id": "b5ea9d84-9998-50e6-91a5-f2f44acd4207",
+      "run_status": "COMPLETE"
+    },
+    "required": [
+      "e291de03-f476-5cac-a2a4-011f9bde2a56:observed_fact",
+      "e291de03-f476-5cac-a2a4-011f9bde2a56:derived_signal"
+    ]
+  },
+  {
+    "package": {
+      "case_id": "e089fcad-612d-58b4-98d8-4df485f71386",
+      "limitations": [
+        "Synthetic excerpts only. Other content omitted. Review the complete report and its limitations."
+      ],
+      "package_hash": "87dc2f755f36240778f5f9936bb77ff0f5aca8aee260d0431c083d01f82805a7",
+      "passages": [
+        {
+          "confidence": "RECORDED",
+          "evidence_ids": [
+            "63e00028-ac9b-5330-af39-0e52bd47fd37"
+          ],
+          "finding_ids": [
+            "530e7328-3176-5809-9449-abc346c33c26"
+          ],
+          "kind": "derived_signal",
+          "passage_id": "530e7328-3176-5809-9449-abc346c33c26:derived_signal",
+          "text": "An outbound sequence of transactions extends from the account."
+        },
+        {
+          "confidence": "RECORDED",
+          "evidence_ids": [
+            "63e00028-ac9b-5330-af39-0e52bd47fd37"
+          ],
+          "finding_ids": [
+            "530e7328-3176-5809-9449-abc346c33c26"
+          ],
+          "kind": "observed_fact",
+          "passage_id": "530e7328-3176-5809-9449-abc346c33c26:observed_fact",
+          "text": "Graph chain: a directed TRANSACTED_WITH outbound chain of depth 5 was found from the account."
+        },
+        {
+          "confidence": "RECORDED",
+          "evidence_ids": [
+            "8f125c96-c8a4-5a3d-869b-1b43aed77047"
+          ],
+          "finding_ids": [
+            "d453c3a4-682b-59cf-9387-977dc4f44b8c"
+          ],
+          "kind": "observed_fact",
+          "passage_id": "d453c3a4-682b-59cf-9387-977dc4f44b8c:observed_fact",
+          "text": "Transaction velocity: 6 outgoing transaction(s) from the customer's accounts occurred in the 24-hour window ending at the alerted transaction."
+        }
+      ],
+      "run_id": "78497d7d-5c49-5143-9919-3e6d695b32f1",
+      "run_status": "COMPLETE"
+    },
+    "required": [
+      "530e7328-3176-5809-9449-abc346c33c26:observed_fact",
+      "530e7328-3176-5809-9449-abc346c33c26:derived_signal"
+    ]
+  },
+  {
+    "package": {
+      "case_id": "22e8046a-50e6-5fcc-8935-e0c8cd767e49",
+      "limitations": [
+        "Synthetic excerpts only. Other content omitted. Review the complete report and its limitations."
+      ],
+      "package_hash": "ff37231799d78b9e75354ddfe873914e697266ff18fb09bc77b8542c8a64bfb5",
+      "passages": [
+        {
+          "confidence": "RECORDED",
+          "evidence_ids": [
+            "5b8ebbf2-538a-50e7-b956-9282c9c226c1"
+          ],
+          "finding_ids": [
+            "370c5ccf-eb49-5d13-8388-835b0ee3159f"
+          ],
+          "kind": "observed_fact",
+          "passage_id": "370c5ccf-eb49-5d13-8388-835b0ee3159f:observed_fact",
+          "text": "Transaction ba9a31ae-86f6-5ec0-bde8-4cdefec1dff6 from source account 0515e05f-8d9f-5e79-848e-0097106dc1af has a recorded amount of 700 INR."
+        },
+        {
+          "confidence": "RECORDED",
+          "evidence_ids": [
+            "5b8ebbf2-538a-50e7-b956-9282c9c226c1"
+          ],
+          "finding_ids": [
+            "370c5ccf-eb49-5d13-8388-835b0ee3159f"
+          ],
+          "kind": "derived_signal",
+          "passage_id": "370c5ccf-eb49-5d13-8388-835b0ee3159f:derived_signal",
+          "text": "The recorded amount is 7 times the mean amount (100 INR) of 12 outgoing transaction(s) from the customer's accounts in the 90 days before this transaction."
+        },
+        {
+          "confidence": "RECORDED",
+          "evidence_ids": [
+            "2e93f684-6bd9-544a-914e-c558d377247a"
+          ],
+          "finding_ids": [
+            "6297aa3d-4c4e-5197-9bb1-e056f8878b37"
+          ],
+          "kind": "observed_fact",
+          "passage_id": "6297aa3d-4c4e-5197-9bb1-e056f8878b37:observed_fact",
+          "text": "Transaction velocity: 7 outgoing transaction(s) from the customer's accounts occurred in the 24-hour window ending at the alerted transaction."
+        }
+      ],
+      "run_id": "ff018a52-f1e4-55b5-b30a-ba3bdaf9db63",
+      "run_status": "COMPLETE"
+    },
+    "required": [
+      "370c5ccf-eb49-5d13-8388-835b0ee3159f:observed_fact",
+      "370c5ccf-eb49-5d13-8388-835b0ee3159f:derived_signal"
+    ]
+  },
+  {
+    "package": {
+      "case_id": "784c4f57-8097-50c2-a5c3-fa5dc7bbcc84",
+      "limitations": [
+        "Synthetic excerpts only. Other content omitted. Review the complete report and its limitations."
+      ],
+      "package_hash": "a4302f8ac95a9570296232d8a5dc9e57499333ec50dd66f6706c973c7777ff73",
+      "passages": [
+        {
+          "confidence": "RECORDED",
+          "evidence_ids": [
+            "5f862b6e-e17c-5c39-967e-acd93b6d8ef8"
+          ],
+          "finding_ids": [
+            "b2454ada-6d96-5818-b9ac-031cda33b3c8"
+          ],
+          "kind": "derived_signal",
+          "passage_id": "b2454ada-6d96-5818-b9ac-031cda33b3c8:derived_signal",
+          "text": "A cyclic sequence of transactions exists starting and ending at the account."
+        },
+        {
+          "confidence": "RECORDED",
+          "evidence_ids": [
+            "5f862b6e-e17c-5c39-967e-acd93b6d8ef8"
+          ],
+          "finding_ids": [
+            "b2454ada-6d96-5818-b9ac-031cda33b3c8"
+          ],
+          "kind": "observed_fact",
+          "passage_id": "b2454ada-6d96-5818-b9ac-031cda33b3c8:observed_fact",
+          "text": "Graph cycle: 10 directed TRANSACTED_WITH relationship(s) form a cycle through the account."
+        }
+      ],
+      "run_id": "542af97a-4122-5a1f-a8e7-9c1312e3598a",
+      "run_status": "COMPLETE"
+    },
+    "required": [
+      "b2454ada-6d96-5818-b9ac-031cda33b3c8:observed_fact",
+      "b2454ada-6d96-5818-b9ac-031cda33b3c8:derived_signal"
+    ]
+  },
+  {
+    "package": {
+      "case_id": "de88ab05-9d2e-5d68-ae02-e4435bc57695",
+      "limitations": [
+        "Synthetic excerpts only. Other content omitted. Review the complete report and its limitations."
+      ],
+      "package_hash": "d20d7590c36733ca5ec34d546105a77d14cd7fe700587b0817139fbd1411659f",
+      "passages": [
+        {
+          "confidence": "RECORDED",
+          "evidence_ids": [
+            "7b35d050-0234-5594-bb47-9267933e49b0"
+          ],
+          "finding_ids": [
+            "0170fe09-e3f1-5e77-bad7-991fabeaf590"
+          ],
+          "kind": "observed_fact",
+          "passage_id": "0170fe09-e3f1-5e77-bad7-991fabeaf590:observed_fact",
+          "text": "Graph chain: a directed TRANSACTED_WITH outbound chain of depth 8 was found from the account."
+        },
+        {
+          "confidence": "RECORDED",
+          "evidence_ids": [
+            "7b35d050-0234-5594-bb47-9267933e49b0"
+          ],
+          "finding_ids": [
+            "0170fe09-e3f1-5e77-bad7-991fabeaf590"
+          ],
+          "kind": "derived_signal",
+          "passage_id": "0170fe09-e3f1-5e77-bad7-991fabeaf590:derived_signal",
+          "text": "An outbound sequence of transactions extends from the account."
+        }
+      ],
+      "run_id": "3796a43a-7d1a-5f01-a0dc-2bffa96ff0ad",
+      "run_status": "COMPLETE"
+    },
+    "required": [
+      "0170fe09-e3f1-5e77-bad7-991fabeaf590:observed_fact",
+      "0170fe09-e3f1-5e77-bad7-991fabeaf590:derived_signal"
+    ]
+  },
+  {
+    "package": {
+      "case_id": "47b50173-f25d-5603-8bba-070a76a7ecb9",
+      "limitations": [
+        "Synthetic excerpts only. Other content omitted. Review the complete report and its limitations."
+      ],
+      "package_hash": "b8c4df163fb56754953354ffc826d369f0336fa6602cf8bc36c74bd95bc1ade8",
+      "passages": [
+        {
+          "confidence": "RECORDED",
+          "evidence_ids": [
+            "3d68bd1a-0abe-52f5-bfbc-b2f752ddd5ff"
+          ],
+          "finding_ids": [
+            "002b05f1-d65b-5a6c-8863-d83095d97363"
+          ],
+          "kind": "derived_signal",
+          "passage_id": "002b05f1-d65b-5a6c-8863-d83095d97363:derived_signal",
+          "text": "The recorded amount is 10 times the mean amount (100 INR) of 15 outgoing transaction(s) from the customer's accounts in the 90 days before this transaction."
+        },
+        {
+          "confidence": "RECORDED",
+          "evidence_ids": [
+            "3d68bd1a-0abe-52f5-bfbc-b2f752ddd5ff"
+          ],
+          "finding_ids": [
+            "002b05f1-d65b-5a6c-8863-d83095d97363"
+          ],
+          "kind": "observed_fact",
+          "passage_id": "002b05f1-d65b-5a6c-8863-d83095d97363:observed_fact",
+          "text": "Transaction 9e96ea89-c443-596c-90fa-b8c4ee074c9a from source account 834ff2e8-5490-53eb-9dc2-dc63aa5855c3 has a recorded amount of 1000 INR."
+        }
+      ],
+      "run_id": "ee2a6466-682c-5fb7-bee8-032e71683d0d",
+      "run_status": "COMPLETE"
+    },
+    "required": [
+      "002b05f1-d65b-5a6c-8863-d83095d97363:observed_fact",
+      "002b05f1-d65b-5a6c-8863-d83095d97363:derived_signal"
+    ]
+  }
+]

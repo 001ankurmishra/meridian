@@ -14,5 +14,6 @@ COPY . .
 RUN python -c "from meridian.agents.policy.retrieval import embed_query; from meridian.agents.policy.chunking import tokenizer; assert len(embed_query('large_transaction')) == 384"
 RUN useradd --create-home --uid 10001 meridian && chown -R meridian:meridian /opt/meridian-model-cache
 ENV HF_HUB_OFFLINE=1
+RUN install -d -o meridian -g meridian -m 700 /home/meridian/.meridian
 USER meridian
 CMD ["python", "-m", "uvicorn", "meridian.main:app", "--host", "0.0.0.0", "--port", "8000"]

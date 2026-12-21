@@ -1,26 +1,20 @@
 # ADR-0003: LLM Provider Abstraction
 
-Status: Proposed (deferred) — no live provider is enabled or wired; runtime endpoints use only the offline `MockProvider`. A disabled, synthetic-only OpenAI Responses REST adapter (`src/meridian/copilot/openai_pilot.py`, `APPROVED_PILOT_ID=None`) exists unwired in the repository. Note (2026-11-07 technical closure): Live LLM integration is deferred; no live provider is selected, enabled, or wired.
-Date: Initial documentation pass (project inception)
+Status: Accepted for supplementary synthetic drafts only
+Date: 2026-12-21
+Decision owner: Ankur
 
-## Context
+Ankur approved a free hosted API for synthetic data only, superseding local generative inference plans. Keep the existing [Provider interface](../../src/meridian/copilot/drafts.py) so tests and default use remain offline. Use Groq's OpenAI-compatible chat endpoint for its free tier and [structured output support](https://console.groq.com/docs/structured-outputs). Select openai/gpt-oss-20b first. Only after a failed evaluation may the operator explicitly select openai/gpt-oss-120b. No paid plan, card, automatic switching or additional vendor.
 
-The brief lists OpenAI, Gemini, Anthropic, "or another appropriate provider" as candidates. Agent code (`docs/ARCHITECTURE.md` §4) needs to call an LLM for reasoning/synthesis tasks (primarily in `ReportAgent`, and potentially lightweight reasoning in `TransactionAgent`/`GraphAgent`/`PolicyAgent`). Hard-coupling agent logic to one vendor's SDK would make provider changes, cost comparisons, or local/offline testing harder.
+The deterministic investigation, local embeddings, case decisions and evidence validation stay independent. A model can only select whole cited passages. Failure discards the draft. The separate [OpenAI Responses pilot](../../src/meridian/copilot/openai_pilot.py) remains disabled under its original approval and budget controls. This decision grants it no access.
 
-## Decision (Proposed)
+## Implementation and measurement
 
-Introduce a thin internal LLM-client interface (e.g., `generate_structured(prompt, schema, ...) -> ParsedOutput`) that all agents call, with a single provider-specific implementation behind it selected via configuration. **Specific provider selection is deferred** — this ADR proposes the abstraction pattern, not the final vendor choice, which should be recorded as an update to this ADR (or a superseding ADR-0003a) once decided, along with the rationale (cost, structured-output support, latency, evaluation results).
+The [adapter](../../src/meridian/copilot/hosted.py) uses the existing locked HTTP client. The [single-host quota](../../src/meridian/copilot/quota.py) stores local usage in SQLite, separate from PostgreSQL case records. The app uses a dedicated Compose volume. Host evaluation and Compose have independent ledgers. See [operational limits](../SECURITY.md#hosted-draft-boundary). The [20B run](../evaluation/hosted/primary.json) passed the [precommitted rules](../evaluation/hosted/PROTOCOL.md), so the second candidate was not run.
 
-## Alternatives Considered
+## Historical proposals and previous status
 
-- **Direct SDK coupling to a single provider from the start** — rejected: increases switching cost and makes `docs/EVALUATION.md`'s agent-cost/latency comparisons harder to run fairly across providers if that's ever useful.
-- **Multi-provider routing/fallback logic in the MVP** — rejected as premature; adds complexity (`CLAUDE.md` §10 "do not over-engineer") not justified until there's an actual reliability requirement driving it (candidate for Phase 3 "reliability" work, `docs/ROADMAP.md`).
-
-## Consequences
-
-- Slightly more upfront interface design work in exchange for provider flexibility later.
-- Every LLM call remains versioned via `prompt_version` and `model_identifier` fields (`docs/DATABASE_SCHEMA.md` §4.11) regardless of provider, preserving auditability (`docs/OBSERVABILITY_AND_AUDIT.md`) independent of this choice.
-- **Action required before Phase 1 implementation begins:** update this ADR's Status to Accepted once a specific provider is chosen, with the rationale recorded.
+The dated entries below document earlier constraints. See [STATE](../STATE.md) for implementation and evaluation evidence.
 
 ## Stage 5A scoped implementation and pending amendment (2026-10-27)
 

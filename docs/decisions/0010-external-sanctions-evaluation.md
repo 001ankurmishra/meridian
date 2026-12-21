@@ -11,7 +11,7 @@ Date: 2026-12-20
 - EXTERNAL (fetched 2026-12-20): OpenSanctions publishes the flat legacy training pairs archive at `https://data.opensanctions.org/contrib/training/pairs-20251209.json.gz` (verified `HTTP/2 200`, `409,088,814` bytes compressed, `last-modified: Tue, 09 Dec 2025 19:41:10 GMT`).
 - EXTERNAL (verbatim license text verified 2026-12-20):
   - From `https://www.opensanctions.org/docs/opensource/pairs.md` (`date_updated: "2026-08-20"`):
-    > `* **[pairs.json](https://data.opensanctions.org/contrib/training/pairs-20251209.json.gz)** (2100MB+, line-based JSON, last updated 2025-12-09, [non-commercial use](/licensing/))`
+    > `* **[pairs.json](https://data.opensanctions.org/contrib/training/pairs-20251209.json.gz)** (2100MB+, line-based JSON, last updated 2025-12-09, [non-commercial use](https://www.opensanctions.org/licensing/))`
   - From `https://www.opensanctions.org/licensing/` footer (linking to `https://creativecommons.org/licenses/by-nc/4.0/`):
     > `The data is licensed under the terms of Creative Commons 4.0 Attribution NonCommercial`
 

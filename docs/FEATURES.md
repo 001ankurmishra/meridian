@@ -1,5 +1,7 @@
 # Feature Specification — Project Meridian
 
+Feature requirements are PLANNED unless linked to implementation evidence. See [current status](STATE.md) for implementation evidence.
+
 **Read every coding session?** Yes, for the feature area being touched.
 
 Each feature below states its phase (per `docs/ROADMAP.md`), the module(s) that own it (`docs/ARCHITECTURE.md` §3), and its Definition of Done reference (`docs/DEVELOPMENT_RULES.md` §6).
@@ -38,7 +40,7 @@ Builds a bounded-depth subgraph around the alerted customer/account from `graph_
 
 **Phase:** MVP · **Module:** `agents.policy`, `retrieval`
 
-Given the alert pattern, retrieves relevant policy/regulatory chunks via hybrid (BM25 + vector) search over `document_chunks`. Returns citations with document ID + version. Applies a minimum relevance-confidence threshold (`docs/EVALUATION.md`); below threshold, returns no citation rather than a weak one.
+Given the alert pattern, retrieves relevant policy/regulatory chunks via hybrid (PostgreSQL full-text + pgvector cosine, fused by reciprocal rank) search over `document_chunks`. Returns citations with document ID + version. Applies a minimum relevance-confidence threshold (`docs/EVALUATION.md`); below threshold, returns no citation rather than a weak one.
 
 ## F6. Evidence Collection & Linking
 
@@ -50,7 +52,7 @@ Every finding produced by any agent must be backed by one or more `evidence` rec
 
 **Phase:** MVP · **Module:** `agents.report`
 
-Synthesizes `findings`/`evidence`/`recommendations` into the structured report format defined in `docs/DESIGN.md` §6. Refuses to generate a report — or clearly marks it incomplete — when evidence sufficiency isn't met. Report language avoids accusatory framing (`docs/AI_SAFETY_AND_GUARDRAILS.md`). An authenticated supplementary copilot draft endpoint (`/cases/{id}/investigations/{run_id}/copilot-draft`) provides non-authoritative extractive claim and policy provenance assistance using an offline deterministic `MockProvider`; live LLM generation is unimplemented and deferred.
+Synthesizes `findings`/`evidence`/`recommendations` into the structured report format defined in `docs/DESIGN.md` §6. Refuses to generate a report — or clearly marks it incomplete — when evidence sufficiency isn't met. Report language avoids accusatory framing (`docs/AI_SAFETY_AND_GUARDRAILS.md`). An authenticated supplementary copilot draft endpoint (`/cases/{id}/investigations/{run_id}/copilot-draft`) provides non-authoritative extractive claim and policy provenance assistance with the offline mock. The optional [hosted adapter](../src/meridian/copilot/hosted.py) sends only selected synthetic fact and signal templates. Policy passages and provenance remain local in hosted mode.
 
 ## F8. Human Review & Decision Workflow
 
@@ -68,7 +70,7 @@ Append-only logging of every agent run, tool call, and human decision (`docs/DAT
 
 **Phase:** MVP (prototype tier) → Phase 2 (documented methodology plus per-signal evaluation, PROTOTYPE) · **Module:** `risk_engine`
 
-MVP: a simple, clearly labeled PROTOTYPE scoring combining a handful of signals (per `docs/EVALUATION.md` methodology labeling requirement — never presented as production-calibrated). Phase 2: per-signal evaluation only; any composite or calibrated model is gated on ADR-0005 G1.
+[Deterministic signals](../src/meridian/risk_engine/risk_signals.py) are presented separately as PROTOTYPE measurements. Any composite or calibrated model remains gated by ADR-0005.
 
 ## F11. Specialized Agents — Sanctions/Watchlist Screening
 
@@ -108,7 +110,7 @@ Phase 2: documented methodology plus measured per-signal evaluation (PROTOTYPE).
 
 **Phase:** Phase 3 · **Module:** `identity`
 
-Full role-based access control across case visibility, approval authority, and admin functions (`docs/SECURITY.md` §"Authorization Model"). Implemented at DEMO grade (opaque bearer tokens, server-side SHA-256 hash storage, immediate role resolution, case visibility, and privileged maintenance CLI); production IAM, external IdP, and assignment administration are deferred.
+Role checks for case visibility, route access and human decisions (`docs/SECURITY.md` §"Authorization Model"). Implemented at DEMO grade (opaque bearer tokens, server-side SHA-256 hash storage, immediate role resolution, case visibility, and privileged maintenance CLI); production IAM, external IdP, and assignment administration are deferred.
 
 ## F16. Observability Stack (OpenTelemetry, dashboards)
 

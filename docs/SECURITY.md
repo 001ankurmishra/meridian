@@ -1,5 +1,7 @@
 # Security & AI Safety Requirements — Project Meridian
 
+Design requirements describe intended behavior. Treat unverified controls as PLANNED. See [current status](STATE.md) for implementation evidence.
+
 **Read every coding session?** Yes, for any change touching auth, data access, agent tools, or external input.
 
 ---
@@ -55,20 +57,20 @@ Key rule: **LLM output is never trusted as an authorization signal.** An agent r
 
 ## 3. Authorization Model
 
-RBAC roles (`docs/DATABASE_SCHEMA.md` §4.18):
+The [route permissions](../src/meridian/identity/access.py) and [decision checks](../src/meridian/review/decisions.py) control access.
 
-| Role | Can view cases | Can Approve/Reject | Can Escalate | Admin functions |
-|---|---|---|---|---|
-| `analyst` | Assigned cases | Yes (own cases) | Yes | No |
-| `senior_analyst` | All cases | Yes | Yes | No |
-| `compliance_manager` | All cases, incl. escalated | Yes | — (receives escalations) | Limited (policy doc management) |
-| `admin` | All | No (separation of duties — admins configure, don't adjudicate) | No | Yes |
+| Role | Report, draft and audit | Intake and investigation | Decisions subject to state and evidence checks |
+|---|---|---|---|
+| analyst | Assigned cases | Investigate assigned cases | Approve, reject or escalate eligible assigned cases. Request more information in OPEN or IN_REVIEW |
+| senior_analyst | All | Create and investigate | Approve, reject or escalate eligible cases |
+| compliance_manager | All | Neither | Approve or reject escalated cases only |
+| admin | All | Neither | None |
 
 Enforced server-side on every case-mutating endpoint; the UI hiding a control is not a substitute for server-side enforcement.
 
 **Implementation status:** Task 20 (ADR-0007) implemented a DEMO grade authentication model using opaque bearer tokens (server-side SHA-256 hash storage in `api_tokens`). The acting user is derived from the validated token on all protected case routes (`POST /cases`, `POST /cases/{id}/investigate`, `GET /cases/{id}/report`, `POST /cases/{id}/decision`, `GET /cases/{id}/audit-trail`, and `GET /cases/{case_id}/investigations/{run_id}/copilot-draft`). Case visibility rules (e.g., 404 Not Found for unassigned analysts) are enforced server-side.
 
-**Explicit Limitations:** This is not production IAM. There is no automated rate limiting, no account lockout, no refresh token rotation, and no TLS applied locally. The `/health` endpoint remains unauthenticated and uses only the application database role.
+**Explicit Limitations:** This is not production IAM. There is no login rate limiting, no account lockout, no refresh token rotation, and no TLS applied locally. The `/health` endpoint remains unauthenticated and uses only the application database role.
 
 
 Phase B identity controls:
@@ -121,7 +123,7 @@ Testing requirement: `docs/TESTING.md` requires adversarial test cases with inje
 
 ## 6. Secret Scanning Controls (Phase 3)
 
-Automated secret scanning prevents credentials, API keys, private keys, and tokens from entering the repository history.
+Secret scanning can detect some committed credentials. It cannot guarantee prevention.
 
 - **Tooling & Pinning:** Gitleaks CLI for local scanning and the official GitHub Action pinned to an immutable commit SHA (`gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e` # v3.0.0) with an immutably pinned checkout action (`actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803` # v6.1.0) and explicit least-privilege token permissions (`permissions: contents: read`) in `.github/workflows/ci.yml`. Automated PR comments are explicitly disabled (`GITLEAKS_ENABLE_COMMENTS: "false"`), eliminating any need for write permissions.
 - **Scanner Version Parity:** Scanner version `8.30.1` is explicitly pinned in CI via `GITLEAKS_VERSION: "8.30.1"`, matching the local developer baseline. Developers can verify local CLI parity using:
@@ -201,3 +203,15 @@ evidence-backed report and recommendations, per the maintainer's 2026-10-26
 clarification in DESIGN.md. Triage actions preserve existing RBAC and allow
 missing/incomplete/failed investigations. Active runs block all decisions. Audit
 failure or report validation failure cannot leave a changed case status.
+
+## Hosted draft boundary
+
+Under [ADR-0003](decisions/0003-llm-provider-abstraction.md), only the optional Groq path can send synthetic draft data off the machine. The [route](../src/meridian/api/copilot.py) checks access before reading the report in a read-only snapshot. It has no decision tools. The separate Responses pilot still requires its own reviewed approval ID, fixture gate and ledger. A Groq credential cannot enable it.
+
+- The [hosted adapter](../src/meridian/copilot/hosted.py) transmits a fixed prompt and schema with up to four whole synthetic observations or signals. Included fields are synthetic case, run, finding and evidence identifiers, run status, package hash, a fixed limitation, category, confidence marker and matching template text. Text may contain synthetic account or transaction UUIDs, amounts, currency and counts. Names, raw rows, notes, arbitrary instructions, policy text, provenance and analyst credentials are excluded. The hash covers the reduced package with its hash field empty. The report and original limitations remain local.
+- The database must contain exclusively synthetic investigation data. Template matching and synthetic flags cannot prove how an operator sourced every value. Never load real records. No real or external evaluation data may enter the hosted path.
+- Review the [Groq Services Agreement](https://console.groq.com/docs/legal/services-agreement) and [data controls](https://console.groq.com/docs/your-data) before enabling. Groq describes routine usage metadata collection and possible content retention for reliability or abuse monitoring for up to 30 days. Check the organization's actual settings. Zero retention is UNKNOWN here.
+- Use a free organization without paid billing. No card or upgrade. The app cannot verify the account plan. Keep the key in a private environment or ignored local .env with restricted permissions. [Compose](../docker-compose.yml) passes the settings only to app. [Build exclusions](../.dockerignore) keep .env outside image layers. Container administrators can inspect environment values. Never share a resolved Compose dump, key, raw HTTP trace or environment file. Revoke exposed credentials and recreate the app with a replacement.
+- The URL is restricted to Groq HTTPS. Redirects and environment proxies are disabled. The adapter limits total time to 15 seconds with a 10-second HTTP timeout and at most one retry on 429, 502, 503 or 504 when quota allows. Longer Retry-After delays or invalid replies fail closed. Only a validated extractive draft can be rendered. Failure does not change the report.
+- [Published free limits](https://console.groq.com/docs/rate-limits) checked 2026-12-21 for both candidates are 10 requests/minute, 100/day, 8,000 tokens/minute and 200,000/day. Set LLM_RPM, LLM_DAILY_CAP, LLM_TPM and LLM_TPD to positive integers. The default call cap is 50, including retries. Higher settings are clamped to published ceilings. Limits can change and other clients may exhaust them.
+- The [SQLite ledger](../src/meridian/copilot/quota.py) uses rolling 60-second and 24-hour windows. It reserves wire bytes plus 256 and the 1,400 completion allowance as a conservative estimate, then reconciles reported usage. HTTP 429 consumes an attempt with zero tokens. Uncertain attempts keep their reservations. Preserve the draft_quota volume. Local evaluation uses the host user's home directory. Separate hosts and Compose volumes do not share counters. Avoid simultaneous independent clients. Deleting the ledger loses local accounting.

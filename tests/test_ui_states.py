@@ -144,7 +144,8 @@ def _report_payload(status="COMPLETE", run_id="11111111-1111-1111-1111-111111111
     }
 
 
-def test_copilot_draft_renders_successful_draft():
+@pytest.mark.parametrize("model", ["deterministic-mock-v1", "openai:gpt-oss-20b"])
+def test_copilot_draft_renders_successful_draft(model: str) -> None:
     run_id = "11111111-1111-1111-1111-111111111111"
     pkg_hash = "a" * 64
     report_data = _report_payload(status="COMPLETE", run_id=run_id)
@@ -156,7 +157,7 @@ def test_copilot_draft_renders_successful_draft():
         "authoritative": False,
         "package_hash": pkg_hash,
         "prompt_version": "v1.0",
-        "model_identifier": "deterministic-mock-v1",
+        "model_identifier": model,
         "limitations": ["EXTRACTIVE_ONLY", "NO_SEMANTIC_REASONING"],
         "draft": {
             "package_hash": pkg_hash,
@@ -221,7 +222,10 @@ def test_copilot_draft_renders_successful_draft():
         )
 
         # Metadata displayed
-        assert any("deterministic-mock-v1" in item.value for item in at.caption)
+        assert any(model in item.value for item in at.caption)
+        assert any("AI-generated" in w.value for w in at.warning) == (
+            model == "openai:gpt-oss-20b"
+        )
         assert any(pkg_hash in item.value for item in at.caption)
 
         # Draft claims displayed

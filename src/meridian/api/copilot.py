@@ -2,7 +2,9 @@
 
 import json
 import logging
+import os
 import uuid
+from dataclasses import replace
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -103,7 +105,27 @@ async def get_copilot_draft(
             detail="Copilot draft is unavailable.",
         )
 
-    result = await generate_draft(package, MockProvider())
+    if os.getenv("LLM_PROVIDER", "mock") == "mock":
+        result = await generate_draft(package, MockProvider())
+    else:
+        from meridian.copilot.hosted import VERSION, HostedProvider, project
+
+        local_limitations = package.limitations
+        package = project(package)
+        provider = HostedProvider(package)
+        result = replace(
+            await generate_draft(package, provider, 16),
+            prompt_version=VERSION,
+            limitations=local_limitations + package.limitations,
+        )
+        logger.info(
+            "draft model=%s hash=%s status=%s attempts=%d prompt=%s",
+            result.model_identifier,
+            result.package_hash,
+            result.status,
+            provider.attempts,
+            VERSION,
+        )
 
     return CopilotDraftResponse(
         case_id=case_id,

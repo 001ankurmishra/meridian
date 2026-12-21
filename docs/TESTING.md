@@ -99,11 +99,11 @@ replace the environment. Do not run dependency synchronization concurrently with
 To protect the development database (`meridian_db:5432`) and unapproved databases from accidental schema modification, data corruption, or destructive migration teardown, Project Meridian enforces a fail-closed safety boundary.
 
 #### Architecture and Invariants
-- **Dedicated Compose Service (`docker-compose.test.yml`):** Runs an isolated PostgreSQL/pgvector container (`meridian-test-db`) bound exclusively to loopback `127.0.0.1:55432`.
+- **Dedicated Compose Service (`docker-compose.test.yml`):** Runs an isolated PostgreSQL/pgvector container (service `db` in project `meridian-test`) bound exclusively to loopback `127.0.0.1:55432`.
 - **Dedicated Test Database:** The test database is named `meridian_test`. Connecting to `meridian_db` or port `5432` during tests is rejected fail-closed.
 - **Disposable In-Memory Storage (tmpfs):** The PostgreSQL data directory `/var/lib/postgresql/data` is mounted as tmpfs. All state is held in memory and discarded when the container stops or is removed.
 - **Canonical Database Marker:** Initialized via `docker/postgres-init/03-set-disposable-marker.sh`, setting `meridian.disposable_test_db = 'on'` via `ALTER DATABASE meridian_test SET ...`.
-- **Least-Privilege Role Separation:** Reuses the project's role initialization scripts (`01-init-roles.sh`, `02-init-extensions.sh`):
+- **Least-Privilege Role Separation:** Reuses the project's role initialization scripts (`docker/postgres-init/01-create-app-role.sh`, `docker/postgres-init/02-create-loader-role.sh`):
   - Migrator / superuser role: `meridian_user` (`DATABASE_URL`)
   - Application runtime role: `meridian_app` (`APP_DATABASE_URL`)
   - Data loader role: `meridian_loader` (`LOADER_DATABASE_URL`)
@@ -140,7 +140,7 @@ To run unit tests without requiring Docker or database configuration:
 
 1. **Start the Disposable Test Database:**
    ```bash
-   docker compose -f docker-compose.test.yml up -d
+   docker compose -f docker-compose.test.yml up -d --wait
    ```
 
 2. **Export Required Test Environment Variables:**
@@ -152,7 +152,15 @@ To run unit tests without requiring Docker or database configuration:
 
 3. **Run the Full Test Suite (Database Integration + Unit Tests):**
    ```bash
-   uv run pytest
+   export HF_HUB_OFFLINE=1 LLM_PROVIDER=mock
+   unset LLM_API_KEY
+   .venv/bin/python -m alembic upgrade head
+   .venv/bin/python -m pytest -q tests/
+   .venv/bin/ruff check .
+   .venv/bin/mypy src/
+   .venv/bin/python scripts/check_docs.py
+   gitleaks git --redact --no-banner
+   .venv/bin/python -m pip_audit  # Separate online advisory lookup
    ```
 
 4. **Run Pure Offline Guard Unit Tests (No Database Required):**
@@ -207,3 +215,16 @@ compliance manager, admin), plus corrupt COMPLETE reports and a real concurrent
 decision/start race. `test_decision_run_link.py` verifies persisted run provenance
 and ambiguity rejection. Existing audit-failure rollback tests use valid supported
 reports, so they reach the actual audit insertion boundary.
+
+## Draft verification
+
+The [test environment fixture](../tests/conftest.py) clears inherited LLM settings before each test. The suite uses [mock HTTP transport](../tests/test_hosted.py), an [authenticated route test](../tests/test_api_copilot_draft.py), [UI checks](../tests/test_ui_states.py) and [scoring tests](../tests/test_hosted_scores.py). It needs no provider key or external network once the local dependencies, database image and model are cached. The Python [documentation checker](../scripts/check_docs.py) verifies local links and inline path references. See [audit conventions](DOC_AUDIT.md).
+
+The [frozen study](evaluation/hosted/PROTOCOL.md) is separate from pytest. Results are exclusive-create files. Do not delete or overwrite existing observations. The following records the invocation order for a fresh authorized study checkout at 4442f25. The live step reads a private local credential, requires confirmed free billing and waits for local quota before timing each request.
+
+```zsh
+PYTHONPATH=src LLM_PROVIDER=mock .venv/bin/python scripts/evaluate_hosted.py
+PYTHONPATH=src LLM_PROVIDER=groq LLM_MODEL=openai/gpt-oss-20b .venv/bin/python scripts/evaluate_hosted.py
+```
+
+Only on primary failure may the operator repeat the second command once with LLM_MODEL set to openai/gpt-oss-120b. No benchmark invocation belongs in CI.

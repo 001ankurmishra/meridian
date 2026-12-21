@@ -5,7 +5,17 @@ services:
     ports:
       - "127.0.0.1:${MERIDIAN_API_PORT:-8000}:8000"
     environment:
+      - LLM_PROVIDER=${LLM_PROVIDER:-mock}
+      - LLM_MODEL=${LLM_MODEL:-openai/gpt-oss-20b}
+      - LLM_BASE_URL=${LLM_BASE_URL:-https://api.groq.com/openai/v1}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_DAILY_CAP=${LLM_DAILY_CAP:-50}
+      - LLM_RPM=${LLM_RPM:-10}
+      - LLM_TPM=${LLM_TPM:-8000}
+      - LLM_TPD=${LLM_TPD:-200000}
       - APP_DATABASE_URL=postgresql+psycopg://${APP_DB_USER:-meridian_app}:${APP_DB_PASSWORD:-meridian_app_pass}@db:5432/meridian_db
+    volumes:
+      - draft_quota:/home/meridian/.meridian
     depends_on:
       db:
         condition: service_healthy
@@ -68,3 +78,4 @@ services:
 
 volumes:
   meridian_data:
+  draft_quota:

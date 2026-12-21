@@ -1,5 +1,7 @@
 # Evaluation Strategy — Project Meridian
 
+Protocols and results are scoped to their recorded revisions. See [current status](STATE.md) for implementation evidence.
+
 **Read every coding session?** Conditionally — yes for any change to risk scoring, retrieval, or agent logic.
 
 Meridian must never be evaluated by narrative claim alone ("the AI works well"). Every category below requires a real, reproducible measurement against the synthetic fixture set. No benchmark numbers may be invented, estimated, or presented before they've actually been produced by a run (`CLAUDE.md` §2).
@@ -183,7 +185,7 @@ The paired baseline/gate HELDOUT configuration is locked in
 * **Evaluation Version:** `policy_retrieval_eval_v1`
 * **Seed:** `policy_retrieval_eval_v1`
 * **Corpus Identifier:** `POLICY_CORPUS_V1` (4 documents, 10 chunks)
-* **Model Name:** `BAAI/bge-small-en-v1.5`
+* **Model Name:** EXTERNAL `BAAI/bge-small-en-v1.5`
 * **Model Snapshot:** `5c38ec7c405ec4b44b94cc5a9bb96e735b38267a` (pinned for model and tokenizer; evaluation rejects revision mismatch)
 * **Retrieval Parameters:** `retrieval_k = 60`, `retrieval_top_k = 5`
 * **A0 Tie-Break Contract:** RRF fused ranking total order: items are ordered by `(rrf_score DESC, document_title ASC, document_version ASC, chunk_index ASC, chunk_id ASC)`; SQL title/version use C collation. Logical reload stability requires unique title/version/index tuples.
@@ -258,7 +260,7 @@ This property is **DERIVED FROM CODE, NOT MEASURED**. The future baseline measur
 1. **Corpus Size:** With $N=10$ synthetic policy chunks, chance recall is high ($E[\text{Recall}@5] = 0.5$ for any relevant chunk under uniform random ordering).
 2. **Labeler Provenance:** Labels were created with AI assistance and approved by Ankur for the recorded review hash. This is maintainer review, not independent validation.
 3. **Descriptive Cohorts:** Cohort C1 ($n=3$) and C2 ($n=5$) are small and descriptive only; C2 is provisional.
-4. **Tokenizer Dependency:** Chunking depends on cached tokenizer files (`transformers.AutoTokenizer` for `BAAI/bge-small-en-v1.5`).
+4. **Tokenizer Dependency:** Chunking depends on cached tokenizer files (`transformers.AutoTokenizer` for EXTERNAL `BAAI/bge-small-en-v1.5`).
 5. **Split Granularity Limitation:** DEV/HELDOUT assignment hashes individual query IDs (`assign_split(seed, query_id)`). Related paraphrases of the same alert topic may therefore occur in both splits. This evaluates query-level holdout behavior, not generalization to independent scenario families. Grouped scenario-family splitting is deferred to a future protocol revision.
 
 ---
@@ -1165,7 +1167,7 @@ HELDOUT protocol or represent these labels as independently validated.
 - **Names extracted per entity:** primary and alias strings only (`name` and `alias` properties if FollowTheMoney schema; confirmed via 3-row key/type inspection before scoring — no `weakAlias` or other fields).
 - **Prediction rule (symmetric any-name/alias adaptation of `exact_norm_name_v1`):**
   - Let `raw_left`, `raw_right` be the extracted name/alias string lists; let `norm_left`, `norm_right` be the sets of non-empty `normalize_full_name(s)` outputs.
-  - **Controlled abstention (checked before matching; counted separately by reason, excluded from `TP/FP/FN/TN`):**
+  - **Controlled abstention (checked before matching; counted separately by reason, excluded from TP/FP/FN/TN):**
     - `BOTH_NAMES_MISSING` (neither side has any raw name string)
     - `LEFT_NAME_MISSING` / `RIGHT_NAME_MISSING` (one side has no raw name string)
     - `BOTH_NAMES_EMPTY_AFTER_NORMALIZATION` (both sides have raw strings, all normalize to `""`)
@@ -1179,7 +1181,7 @@ HELDOUT protocol or represent these labels as independently validated.
 - **Rates:** `precision = TP / (TP + FP)` and `recall = TP / (TP + FN)` (report `null` if denominator is 0).
 - **F1:** NOT a headline metric. May only appear alongside both `precision` and `recall`.
 - **Prohibited metrics:** NO thresholds, NO ROC-AUC, NO calibration claims, NO production accuracy claims.
-- **Abstentions:** exact counts per reason code and by ground-truth label (`positive`/`negative`), reported separately from `TP/FP/FN/TN`.
+- **Abstentions:** exact counts per reason code and by ground-truth label (`positive`/`negative`), reported separately from TP/FP/FN/TN.
 - **Recall stratification (reported on non-abstained positive pairs, plus abstention counts where relevant):**
   1. **Script class (via Unicode character names, alphabetic characters only):**
      - `both_latin_only`: all alphabetic chars on both sides have `"LATIN"` in `unicodedata.name(ch)` (and at least one alphabetic char per side).
@@ -1192,7 +1194,7 @@ HELDOUT protocol or represent these labels as independently validated.
      - `other_miss`: `FN` matching neither diagnostic (expected to include typos, transliteration, nicknames, diacritics, abbreviations, missing aliases).
 
 ### 5. External Reference (Non-Comparable)
-- **Published baseline (`EXTERNAL`, verified 2026-12-20 from `arXiv:2603.11051`):** *OpenSanctions Pairs: A Large-Scale Dataset for Pairwise Entity Matching* evaluates `nomenklatura/RegressionV1` (threshold-tuned `0.15` 18-feature logistic regression on a disjoint 2,000-pair sample) on a single frozen `N=3,000` analyst-judged split. The `arXiv:2603.11051v1` abstract (and the NeurIPS poster abstract, per maintainer note) reports **`91.33% F1`** for the production rule-based matcher; the latest paper body (`arXiv:2603.11051v3`) reports `RegressionV1` at **`85.80% F1 [84.8, 86.9]`** (recall `99.95%`, `21.5%` false-positive rate). The reason for the difference is not established (possibly different split, threshold, or version). Both are external reference points only, from a different method and pair definition; neither is a target or a pass/fail bar.
+- **Published baseline (`EXTERNAL`, verified 2026-12-20 from `arXiv:2603.11051`):** *OpenSanctions Pairs: A Large-Scale Dataset for Pairwise Entity Matching* evaluates EXTERNAL `nomenklatura/RegressionV1` (threshold-tuned `0.15` 18-feature logistic regression on a disjoint 2,000-pair sample) on a single frozen `N=3,000` analyst-judged split. The `arXiv:2603.11051v1` abstract (and the NeurIPS poster abstract, per maintainer note) reports **`91.33% F1`** for the production rule-based matcher; the latest paper body (`arXiv:2603.11051v3`) reports `RegressionV1` at **`85.80% F1 [84.8, 86.9]`** (recall `99.95%`, `21.5%` false-positive rate). The reason for the difference is not established (possibly different split, threshold, or version). Both are external reference points only, from a different method and pair definition; neither is a target or a pass/fail bar.
 - **Comparability caveat:** `RegressionV1` is a supervised, threshold-tuned, multi-attribute statistical matcher evaluated on a different split and pair definition. Its score is strictly an external reference and **must not** be compared directly to `exact_norm_name_v1` (`PROTOTYPE`, exact normalized-name equality, zero thresholds).
 
 ### 6. Output Hygiene & Reproducibility
@@ -1222,7 +1224,7 @@ HELDOUT protocol or represent these labels as independently validated.
 |---:|---:|---:|---:|---:|---:|---:|
 | 17,003 | 581 | 3,306 | 10,958 | 0.966959 (96.70%) | 0.837215 (83.72%) | 0.897422 (89.74%) |
 
-#### Controlled Abstentions by Reason (Excluded from `TP/FP/FN/TN`)
+#### Controlled Abstentions by Reason (Excluded from TP/FP/FN/TN)
 
 | Reason code | Positive | Negative | Total |
 |---|---:|---:|---:|
@@ -1338,3 +1340,16 @@ sum. For all questions report counts and abstention precision (correct
 abstentions / all abstentions) and recall (correct abstentions / all
 no-policy questions). Mark zero denominators undefined. Report paired
 per-method differences descriptively, PROTOTYPE. No HELDOUT reruns.
+
+## Hosted draft evaluation
+
+On 2026-12-21 the [protocol](evaluation/hosted/PROTOCOL.md), [ten packages](evaluation/hosted/packages.json) and [runner](../scripts/evaluate_hosted.py) were committed at 4442f25. Commit 92c18eb records the two passes. Each input required an observation and its deterministic signal. The existing mock only selects observations.
+
+| Run | Required items | Valid drafts | Unsupported accepted claims | Median seconds | Outcome |
+|---|---:|---:|---:|---:|---|
+| [Mock](evaluation/hosted/mock.json) | 10/20 | 10/10 | 0 | 0.000344 | Baseline |
+| [Groq openai/gpt-oss-20b](evaluation/hosted/primary.json) | 18/20 | 9/10 | 0 | 1.183177 | Pass |
+
+All ten hosted calls had one attempt each. Request 4 produced a response but no accepted draft. It contributed zero items and its elapsed time was included. No raw response was stored. The exact rejection cause is UNKNOWN. The primary passed, so no second attempt was made. Pacing waits are excluded. The linked JSON records every latency.
+
+This comparison tests exact passage coverage on a narrow template set. Three inputs add a velocity observation. No analyst graded utility, source truth or policy applicability. The study cannot establish general superiority, independent reasoning or production AML effectiveness.
