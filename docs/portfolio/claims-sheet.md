@@ -1,6 +1,6 @@
 # Meridian — Resume & LinkedIn Defensible Claims Sheet
 
-Historical portfolio snapshot before ADR-0003 acceptance. Check [current status](../STATE.md) before reuse.
+Historical portfolio metrics with the draft scope updated after ADR-0003 acceptance. Check [current status](../STATE.md) before reuse.
 
 **Document:** Professional Portfolio & Interview Claims Guide  
 **Portfolio Evidence Pack v1 Milestone Status:** PARTIALLY COMPLETE (Documentation preparation: COMPLETE; Genuine application screenshots: PENDING)  
@@ -47,7 +47,7 @@ If discussing these areas, they must be explicitly qualified:
 
 * **Copilot Assistant Functionality:**
   - *Permissible:* *"Implemented an extractive copilot draft endpoint providing non-authoritative claim and policy provenance summaries."*
-  - *Mandatory Qualification:* Live LLM provider integration is deferred under ADR-0003; the implemented endpoint utilizes a deterministic, offline `MockProvider`.
+  - *Mandatory Qualification:* Groq assists with synthetic extractive drafts only. The offline mock remains the default.
 * **Evaluation Metrics:**
   - *Permissible:* *"Evaluated detection primitives against synthetic banking datasets."*
   - *Mandatory Qualification:* All evaluations use synthetic data only; metrics do not represent live production AML detection accuracy.
@@ -64,5 +64,5 @@ The following claims are completely unsupported by the evidence and must **never
 | ❌ *"Achieved 95% AML detection accuracy / reduced false positives by X%."* | Synthetic evaluations measure software behavior and retrieval gates, not real-world financial crime detection effectiveness. |
 | ❌ *"Reduced analyst investigation time by 80%."* | **Human-comparison evaluation was explicitly NOT PERFORMED.** No time-motion or analyst efficiency study exists. |
 | ❌ *"Built an autonomous AI agent that investigates and files SARs."* | Meridian strictly forbids autonomous case dispositions. The system cannot freeze accounts, file SARs, or close cases without human approval. |
-| ❌ *"Integrated OpenAI GPT-4 / Claude / Gemini into the production pipeline."* | Live LLM integration is deferred ([ADR-0003](../decisions/0003-llm-provider-abstraction.md)). Runtime endpoints use only an offline deterministic `MockProvider`; a disabled, synthetic-only `OpenAIPilot` adapter (`APPROVED_PILOT_ID=None`) exists unwired in `src/meridian/copilot/openai_pilot.py`. |
+| ❌ *"Integrated OpenAI GPT-4 / Claude / Gemini into the production pipeline."* | Only synthetic drafts are approved for Groq. The [OpenAI pilot](../../src/meridian/copilot/openai_pilot.py) remains disabled. |
 | ❌ *"Designed a microservices architecture using Kafka and Neo4j."* | Meridian is deliberately a **modular monolith** on PostgreSQL; Kafka, Redis, and Neo4j were explicitly evaluated and rejected/deferred. |

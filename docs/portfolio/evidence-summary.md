@@ -1,6 +1,6 @@
 # Meridian — One-Page Evidence Summary
 
-Historical portfolio snapshot before ADR-0003 acceptance. Check [current status](../STATE.md) before reuse.
+Historical portfolio metrics with the draft scope updated after ADR-0003 acceptance. Check [current status](../STATE.md) before reuse.
 
 **Project:** Meridian AML Investigation Copilot  
 **Engineering Status:** Prototype-Grade (Phases 0–3 Technical Closure)  
@@ -44,6 +44,6 @@ To maintain technical defensibility, the following limitations are explicitly do
 
 * **Synthetic Data Only:** All evaluations were conducted using synthetic financial transactions, simulated KYC records, and synthetic watchlists. These numbers **do not measure real-world AML detection accuracy or false-positive reduction**.
 * **Human-Comparison Evaluation Not Performed:** Meridian has not been benchmarked against human analyst performance or live bank operational timelines. No claims of "X% time reduction" can be made.
-* **No Live LLM Integration:** The supplementary copilot draft endpoint runs on an offline, deterministic `MockProvider`. A disabled, synthetic-only `OpenAIPilot` adapter exists in `src/meridian/copilot/openai_pilot.py` (`APPROVED_PILOT_ID=None`, not wired to any endpoint). Live LLM provider integration is deferred under [ADR-0003](../decisions/0003-llm-provider-abstraction.md).
+* **Synthetic drafting only.** The default mock and optional hosted draft share a strict validator. See [the frozen evaluation](../EVALUATION.md#hosted-draft-evaluation).
 * **Demo-Grade IAM:** Authentication uses opaque bearer tokens with SHA-256 hash storage and dynamic role resolution (ADR-0007). External IdP/SSO, assignment administration, automated token refresh, and auth rate-limiting are out of scope.
 * **Deferred Infrastructure:** OpenTelemetry distributed tracing, Redis caching, Kafka streaming, and React frontend workspaces are explicitly deferred.

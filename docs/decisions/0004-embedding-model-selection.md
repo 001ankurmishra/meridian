@@ -11,8 +11,8 @@ We selected **BAAI/bge-small-en-v1.5** via `sentence-transformers` for local inf
 ## Rationale
 - **Size and Speed**: It runs efficiently on CPU during development and easily fits within standard container memory limits.
 - **Dimensionality**: Outputs 384-dimensional vectors, balancing semantic capture with pgvector storage constraints and query latency.
-- **Quality**: Ranks highly on the MTEB leaderboard for its size class.
-- **Cost/Privacy**: Local execution incurs $0 API cost and prevents data egress.
+- **Quality**: See [retrieval evaluation](../EVALUATION.md) for scoped results. Independent policy grades remain UNKNOWN.
+- **Cost/Privacy**: Embedding inference runs locally. Separate hosted drafts under [ADR-0003](0003-llm-provider-abstraction.md) have a different data boundary.
 - **Format**: It requires an explicit prefix instruction for queries (`Represent this sentence for searching relevant passages: `) but none for documents, aligning perfectly with our chunking and retrieval logic.
 
 ## Consequences

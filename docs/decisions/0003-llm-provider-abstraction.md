@@ -8,6 +8,10 @@ Ankur approved a free hosted API for synthetic data only, superseding local gene
 
 The deterministic investigation, local embeddings, case decisions and evidence validation stay independent. A model can only select whole cited passages. Failure discards the draft. The separate [OpenAI Responses pilot](../../src/meridian/copilot/openai_pilot.py) remains disabled under its original approval and budget controls. This decision grants it no access.
 
+## Implementation and measurement
+
+The [adapter](../../src/meridian/copilot/hosted.py) uses the existing locked HTTP client. The [single-host quota](../../src/meridian/copilot/quota.py) stores local usage in SQLite, separate from PostgreSQL case records. The app uses a dedicated Compose volume. Host evaluation and Compose have independent ledgers. See [operational limits](../SECURITY.md#hosted-draft-boundary). The [20B run](../evaluation/hosted/primary.json) passed the [precommitted rules](../evaluation/hosted/PROTOCOL.md), so the second candidate was not run.
+
 ## Historical proposals and previous status
 
 The dated entries below document earlier constraints. See [STATE](../STATE.md) for implementation and evaluation evidence.

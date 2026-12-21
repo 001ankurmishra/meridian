@@ -18,55 +18,15 @@ Implemented modular-monolith layout below (§3 documents what is implemented vs.
 
 ## 2. High-Level Architecture
 
-```
-                        ┌─────────────────────┐
-                        │   Frontend (Web)     │
-                        │  Investigation UI     │
-                        └──────────┬───────────┘
-                                   │ HTTPS/REST
-                        ┌──────────▼───────────┐
-                        │   FastAPI Backend      │
-                        │  AuthN/AuthZ (RBAC)    │
-                        └──────────┬───────────┘
-                                   │
-                  ┌────────────────┼────────────────┐
-                  ▼                ▼                 ▼
-         Case Management   Investigation       Admin/Audit
-            Service          Orchestrator          API
-                                   │
-                  ┌────────────────┼────────────────┐
-                  ▼                ▼                 ▼
-           ML Risk Engine     Agent Layer      Retrieval Layer
-           (scikit-learn/     (least-priv.     ┌──────┴──────┐
-            XGBoost, batch/    tool-scoped      ▼             ▼
-            on-demand)         agents)     Structured DB   Document RAG
-                                   │        (PostgreSQL)   (pgvector +
-                  ┌────────────────┼────────────────┐       BM25 hybrid)
-                  ▼                ▼                 ▼
-           Transaction        Graph              Policy/
-             Agent            Agent            Compliance
-          (read-only SQL)  (read-only graph      Agent
-                             queries over        (read-only RAG)
-                             PostgreSQL views)
-                                   │
-                          Evidence & Findings Store
-                                   │
-                          Report Generation Agent
-                                   │
-                          Human Review / Approval
-                                   │
-                            Audit Log (append-only)
-```
+The [Streamlit UI](../ui/streamlit_app.py) calls FastAPI over HTTP on the local Compose network. The [case routes](../src/meridian/api/cases.py) check identity and case access. PostgreSQL stores investigation state and evidence. Local policy retrieval uses full-text search and pgvector. The [report](../src/meridian/agents/report/report_assembly.py) is assembled from persisted records on demand.
 
-All AI/DB/agent activity is written to the append-only audit log (`docs/OBSERVABILITY_AND_AUDIT.md`). Redis is not adopted (§6).
-
----
+The [copilot route](../src/meridian/api/copilot.py) takes a read-only snapshot and returns a separate advisory draft. Only the hosted option makes an outbound HTTPS inference request. Its [local SQLite file](../src/meridian/copilot/quota.py) contains attempt identifiers, timestamps and token counts. It holds no investigation data. No draft changes a decision or report. See [audit scope](OBSERVABILITY_AND_AUDIT.md).
 
 ## 3. Module Boundaries (Modular Monolith)
 
 | Module | Responsibility | Owns Data |
 |---|---|---|
-| `case_management` | Alert intake, case lifecycle, analyst assignment | `cases`, `alerts` |
+| `case_management` | Alert intake, case lifecycle, assignment field (administration deferred) | `cases`, `alerts` |
 | `orchestration` | Investigation workflow control, agent/tool dispatch, evidence-sufficiency gating | `investigation_runs`, `agent_runs`, `screening_results` |
 | `agents.transaction` | Transaction anomaly/behavioral analysis (read-only SQL) | — (reads `transactions`, `accounts`) |
 | `agents.graph` | Entity/transaction graph construction & analysis (read-only) | — (reads `transactions`, `entities`, `graph_relationships`) |
@@ -107,7 +67,7 @@ Per `CLAUDE.md` §6, every agent is documented here with responsibility, inputs/
 - **Failure behavior:** If a required aggregate cannot be computed (e.g., insufficient history), return `UNKNOWN` for that signal, not an estimate.
 
 ### 4.3 GraphAgent
-- **Responsibility:** Build and analyze the transaction/entity graph around the alerted customer (community/centrality/pattern detection using NetworkX). Deterministic graph primitives (`structure_signals.py`) for cycle detection and chain depth are wired into the orchestrator.
+- **Responsibility:** Build and analyze the transaction/entity graph around the alerted customer (community detection and centrality remain PLANNED). Deterministic graph primitives (`structure_signals.py`) for cycle detection and chain depth are wired into the orchestrator.
 - **Inputs:** customer/account ID, hop-depth limit.
 - **Outputs:** Subgraph structure, flagged patterns (cycle detection, outbound chain depth). Graph structure signals execute deterministic traversals and return factual structural properties, truncated to depth 0 or boolean anomalies without inherent AML risk labels. These outcomes are returned to the orchestrator.
 - **Tools:** Read-only graph-construction queries over PostgreSQL (`graph_relationships`, `transactions`); in-process NetworkX analysis.
@@ -129,7 +89,7 @@ Per `CLAUDE.md` §6, every agent is documented here with responsibility, inputs/
 - **Tools:** Read access to evidence/findings store; write access limited to draft report fields (not case disposition).
 - **Permissions:** No write access to case status, account status, or any downstream system.
 - **Failure behavior:** If evidence coverage for a candidate finding is insufficient, omit or explicitly flag that finding as unsupported rather than including it.
-- **Supplementary copilot draft:** An authenticated read-only copilot draft endpoint (`/cases/{case_id}/investigations/{run_id}/copilot-draft`) provides non-authoritative extractive claim and policy provenance assistance using an offline deterministic `MockProvider`; hosted generation is PLANNED under ADR-0003.
+- **Supplementary copilot draft:** An authenticated read-only copilot draft endpoint (`/cases/{case_id}/investigations/{run_id}/copilot-draft`) provides non-authoritative extractive claim and policy provenance assistance with the offline mock. The optional [hosted adapter](../src/meridian/copilot/hosted.py) sends only selected synthetic fact and signal templates. Policy passages and provenance remain local in hosted mode.
 
 ### 4.6 CaseAgent (case-note support, Phase 2)
 - **Responsibility:** Assist analysts with controlled case-note operations (e.g., drafting a note for analyst review before it's saved).
@@ -174,7 +134,7 @@ previous runs FAILED and the case remains OPEN; there is no automatic retry.
 COMPLETE, INCOMPLETE_INSUFFICIENT_EVIDENCE and IN_PROGRESS prevent another start.
 
 No uniqueness constraint is introduced: historical records remain intact. The
-verified local demo contains two runs across two cases and no duplicate non-failed
+historical demo snapshot contained two runs across two cases and no duplicate non-failed
 case histories; existing schema has only the run primary key. Direct maintenance
 SQL can still bypass service admission. Report retrieval rejects multiple
 non-failed historical runs as ambiguous rather than silently selecting the latest.
@@ -196,7 +156,7 @@ incomplete/completed cases is outside this fix.
    - If critical evidence missing (e.g. TransactionAgent returned UNKNOWN or was skipped) → status INCOMPLETE_INSUFFICIENT_EVIDENCE
    - Else → status COMPLETE
 8. ReportAgent synthesizes findings and renders the mandatory watchlist screening section; if no findings meet evidence bar → report states "insufficient evidence," not a fabricated conclusion.
-9. Route to human review queue.
+9. Human reviewers request the report in Streamlit. Only the decision route records a disposition.
 ```
 
 This is intentionally simple for MVP (rule-based dispatch) rather than a free-form LLM planner, per `CLAUDE.md` §10 ("do not over-engineer the MVP"). LLM-assisted dynamic planning is a Phase 2+ candidate, to be justified via ADR before implementation.
@@ -222,7 +182,7 @@ Each choice below is evaluated against the brief's suggested stack, not accepted
 | React/Next.js | **Deferred** (Streamlit remains the UI through Phase 3) | Needed for the multi-panel investigation workspace UX (`docs/DESIGN.md`); a Streamlit MVP is an acceptable interim per brief, but the target UX (graph view, evidence panels, review controls) benefits from a real frontend framework | No (documented option, not a scheduled item) | Streamlit-only (rejected long-term — insufficiently flexible for the target UX) |
 | Docker | **Adopted** | Standard local-dev/deployment reproducibility | Yes | — |
 | OpenTelemetry | **Deferred** | Structured JSON logging and PostgreSQL append-only audit trail provide sufficient traceability for prototype scope; full OTel tracing is deferred | No (MVP/Phase 3 uses structured logging + DB audit trail) | — |
-| LLM Provider | **Deferred (offline MockProvider only)** | Hosted drafts are PLANNED under ADR-0003; an offline deterministic MockProvider is used for supplementary extractive drafts | No (offline MockProvider only) | Direct SDK coupling — rejected |
+| LLM Provider | **Opt-in** | ADR-0003 allows the Groq chat adapter for synthetic drafts | Offline mock by default | No automatic routing |
 
 **Do not introduce Kafka, Kubernetes, Neo4j, multiple databases, or additional microservices without a new ADR justifying a demonstrated requirement.**
 

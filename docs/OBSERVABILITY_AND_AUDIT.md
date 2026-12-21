@@ -12,7 +12,7 @@ Every material investigation action must be reproducible and auditable after the
 
 ---
 
-## 2. What Gets Captured
+## 2. Target audit fields and implemented conventions
 
 For every agent/tool invocation and every human decision, capture (fields map to `audit_events` and `agent_runs`, `docs/DATABASE_SCHEMA.md` §4.11/§4.17):
 
@@ -27,7 +27,7 @@ For every agent/tool invocation and every human decision, capture (fields map to
 - Model identifier (which LLM/model, if any, was used)
 - Prompt/template version identifier
 - Policy/document version referenced (for RAG-backed findings)
-- Errors (full error detail server-side; redacted summary in any user-facing view)
+- Errors (bounded codes only for hosted inference, excluding provider bodies and credentials)
 - Human decisions (who, what action, when, and any required reason text)
 
 **F8 Human Decision Audit Shape:**
@@ -47,11 +47,9 @@ The `output_summary` contains:
 
 ---
 
-## 3. Logging Levels (MVP — structured logging; OpenTelemetry added Phase 3)
+## 3. Logging scope
 
-MVP uses structured (JSON) application logs plus the `audit_events` table as the durable, queryable audit record. Phase 3 adds distributed tracing (OpenTelemetry) so a full investigation's agent chain can be visualized as a trace, and dashboards (latency, failure rate, agent success rate) per `docs/ROADMAP.md`.
-
-**REQUIRES VERIFICATION at implementation time:** exact logging library/config — read the actual repo config rather than assuming.
+IMPLEMENTED in the [draft route](../src/meridian/api/copilot.py) is a hosted result log with model, package hash, status, attempt count and prompt version. The [quota ledger](../src/meridian/copilot/quota.py) tracks local usage. Neither is a durable case audit event. The API does not persist model output or provide complete inference replay. Distributed tracing and dashboards remain PLANNED. See [architecture](ARCHITECTURE.md).
 
 ---
 

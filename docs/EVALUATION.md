@@ -1340,3 +1340,16 @@ sum. For all questions report counts and abstention precision (correct
 abstentions / all abstentions) and recall (correct abstentions / all
 no-policy questions). Mark zero denominators undefined. Report paired
 per-method differences descriptively, PROTOTYPE. No HELDOUT reruns.
+
+## Hosted draft evaluation
+
+On 2026-12-21 the [protocol](evaluation/hosted/PROTOCOL.md), [ten packages](evaluation/hosted/packages.json) and [runner](../scripts/evaluate_hosted.py) were committed at 4442f25. Commit 92c18eb records the two passes. Each input required an observation and its deterministic signal. The existing mock only selects observations.
+
+| Run | Required items | Valid drafts | Unsupported accepted claims | Median seconds | Outcome |
+|---|---:|---:|---:|---:|---|
+| [Mock](evaluation/hosted/mock.json) | 10/20 | 10/10 | 0 | 0.000344 | Baseline |
+| [Groq openai/gpt-oss-20b](evaluation/hosted/primary.json) | 18/20 | 9/10 | 0 | 1.183177 | Pass |
+
+All ten hosted calls had one attempt each. Request 4 produced a response but no accepted draft. It contributed zero items and its elapsed time was included. No raw response was stored. The exact rejection cause is UNKNOWN. The primary passed, so no second attempt was made. Pacing waits are excluded. The linked JSON records every latency.
+
+This comparison tests exact passage coverage on a narrow template set. Three inputs add a velocity observation. No analyst graded utility, source truth or policy applicability. The study cannot establish general superiority, independent reasoning or production AML effectiveness.

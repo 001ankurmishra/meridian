@@ -58,7 +58,7 @@ What this makes easier, harder, or what it forecloses.
 | [ADR-0011](decisions/0011-external-transaction-evaluation.md) | External transaction evaluation | Accepted |
 | [ADR-0012](decisions/0012-ibm-adapter-clarifications.md) | IBM adapter | Accepted |
 
-Future ADRs (evidence model, orchestration-framework revisit, authentication model, event-driven-architecture reconsideration) should be added under `docs/decisions/` and listed here as they are written, following `docs/ROADMAP.md` phase triggers.
+Future ADRs (evidence model, orchestration-framework revisit, event-driven-architecture reconsideration) should be added under `docs/decisions/` and listed here as they are written, following `docs/ROADMAP.md` phase triggers.
 
 ---
 

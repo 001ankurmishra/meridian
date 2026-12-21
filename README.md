@@ -33,7 +33,7 @@ flowchart TD
             SanctionsAgent["SanctionsAgent<br>(Exact Normalized-Name Synthetic Watchlist Match)"]
             PolicyAgent["PolicyAgent<br>(Hybrid FTS + pgvector RAG & Cosine Gate)"]
             ReportAgent["ReportAgent<br>(Fact→Signal→Interpretation Synthesis)"]
-            MockCopilot["Supplementary Copilot<br>(Offline Deterministic MockProvider)"]
+            MockCopilot["Supplementary Copilot<br>(Offline mock or optional Groq)"]
         end
 
         DecisionEngine["Human Decision Gate<br>(State Transition Enforcement)"]
@@ -82,15 +82,23 @@ flowchart TD
 | **[Evaluation Protocol](docs/EVALUATION.md)** | Synthetic evaluation benchmarks, held-out test splits, and the uncalibrated cosine gate. |
 | **[Technical Closure & Verification](docs/ROADMAP.md)** | Phase 0–3 closure record, exact CI run metrics, and deferred items inventory. |
 
+## Optional synthetic Copilot drafts
+
+The default `LLM_PROVIDER=mock` runs offline. On a confirmed free Groq organization without paid billing, set `LLM_PROVIDER=groq` and configure `LLM_API_KEY` privately in the ignored local environment file. Keep the [example](.env.example) free of secrets. Read [outbound data and limits](docs/SECURITY.md#hosted-draft-boundary) first.
+
+After initial setup, run `docker compose up -d --build app ui`. Select **Report → Fetch Report** and expand **Copilot Investigation Draft**. Fetching a report can consume a call even if the panel stays closed. Hosted output is labelled AI-generated and non-authoritative. Verify it against the report. Missing credentials, unsupported packages, quota exhaustion or invalid output leave the draft unavailable. Restore mock mode and recreate the app to disable hosted requests.
+
+The only approved base URL is `https://api.groq.com/openai/v1`. The default model is openai/gpt-oss-20b. The second candidate uses only an explicit `LLM_MODEL=openai/gpt-oss-120b` change after primary failure. See [ADR-0003](docs/decisions/0003-llm-provider-abstraction.md) and the [evaluation protocol](docs/evaluation/hosted/PROTOCOL.md).
+
 ## Local Docker demonstration
 
 Requirements: Docker Compose, network access for the initial image/model download,
 and sufficient disk space for the locked Linux PyTorch dependencies. The image
 runs Python 3.11 as a non-root user, includes the pinned model/tokenizer, and uses
-offline inference at runtime. API/UI/database ports bind to loopback only.
+offline embeddings at runtime. API/UI/database ports bind to loopback only.
 
 ```bash
-cp .env.example .env
+test -f .env || cp .env.example .env
 # Set distinct local database passwords before first database startup.
 docker compose build app
 docker compose up -d --wait db
@@ -177,7 +185,9 @@ Use Python 3.11 and the committed lock. The separate disposable test database is
 [TESTING.md](docs/TESTING.md) to start it and export its three role URLs; then:
 
 ```bash
-HF_HUB_OFFLINE=1 uv run --frozen --no-sync pytest -q tests/
+uv run --frozen --no-sync alembic upgrade head
+HF_HUB_OFFLINE=1 LLM_PROVIDER=mock uv run --frozen --no-sync python -m pytest -q tests/
+python3 scripts/check_docs.py
 uv run --frozen --no-sync pip-audit
 ```
 
