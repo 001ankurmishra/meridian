@@ -1,6 +1,6 @@
 # Known limitations · 2026-12-21
 
-- Kaggle credentials unavailable. Neither IBM Small world was downloaded.
+- Both IBM files were supplied locally. Publisher checksums and release notices remain unchecked.
   Account ownership and the full 90-day history are unavailable there.
 - SynthAML uses synthetic alert outcomes, transformed sizes and a proxy
   anchor. No beneficiary registration dates exist in either source schema.

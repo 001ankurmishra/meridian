@@ -1,4 +1,6 @@
-# IBM RUN NOT PERFORMED (no Kaggle access)
+# IBM Small manual acquisition (historical instructions)
+
+Both runs are complete. See [results](IBM-RESULTS.md). Do not repeat measurement.
 
 Protocol SHA 57f3151cd8e25b41a794b40cafae1a3115ba2e5f
 
@@ -13,4 +15,4 @@ Protocol SHA 57f3151cd8e25b41a794b40cafae1a3115ba2e5f
 4. Before measurement verify the positional header and timestamp precision.
    Apply ADR-0011 to each file independently using the offline signal kernel,
    with all history grouped by sender bank and account. An IBM file adapter
-   and aggregate export are still required. Never rerun SynthAML for this.
+   and aggregate export now exist. Never rerun SynthAML for this.
