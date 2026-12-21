@@ -1,5 +1,7 @@
 # Product, UX, Technical & Interaction Design — Project Meridian
 
+Design requirements describe intended behavior. Treat unverified controls as PLANNED. See [current status](STATE.md) for implementation evidence.
+
 **Read every coding session?** Conditionally — yes for any frontend/UX work or report-generation formatting.
 
 ---

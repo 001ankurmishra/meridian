@@ -47,7 +47,7 @@ What this makes easier, harder, or what it forecloses.
 |---|---|---|
 | [ADR-0001](decisions/0001-modular-monolith-vs-microservices.md) | Modular monolith vs. microservices | Accepted |
 | [ADR-0002](decisions/0002-postgresql-vs-separate-graph-database.md) | PostgreSQL (+pgvector, adjacency tables) vs. a separate graph database | Accepted |
-| [ADR-0003](decisions/0003-llm-provider-abstraction.md) | LLM provider abstraction | Proposed (deferred) — no live provider; offline MockProvider only |
+| [ADR-0003](decisions/0003-llm-provider-abstraction.md) | LLM provider abstraction | Accepted for synthetic drafts, mock by default |
 | [ADR-0004](decisions/0004-embedding-model-selection.md) | Embedding model selection | Proposed — Ankur’s approval is not recorded. |
 | [ADR-0005](decisions/0005-risk-scoring-approach.md) | Risk-scoring approach (Phase 2) | Accepted |
 | [ADR-0006](decisions/0006-entity-resolution-approach.md) | Entity-resolution approach (Phase 2) | Accepted (D5 deferred) |
@@ -55,6 +55,8 @@ What this makes easier, harder, or what it forecloses.
 | [ADR-0008](decisions/0008-sanctions-watchlist-screening.md) | Sanctions/Watchlist Screening Approach (F11) | Accepted |
 | [ADR-0009](decisions/0009-policy-absolute-relevance-gate.md) | Prototype absolute similarity gate for policy retrieval | Accepted |
 | [ADR-0010](decisions/0010-external-sanctions-evaluation.md) | External sanctions evaluation protocol (OpenSanctions Pairs) | Accepted (Ankur, 2026-12-21) |
+| [ADR-0011](decisions/0011-external-transaction-evaluation.md) | External transaction evaluation | Accepted |
+| [ADR-0012](decisions/0012-ibm-adapter-clarifications.md) | IBM adapter | Accepted |
 
 Future ADRs (evidence model, orchestration-framework revisit, authentication model, event-driven-architecture reconsideration) should be added under `docs/decisions/` and listed here as they are written, following `docs/ROADMAP.md` phase triggers.
 
@@ -80,6 +82,7 @@ Future ADRs (evidence model, orchestration-framework revisit, authentication mod
 | `docs/OBSERVABILITY_AND_AUDIT.md` | Logging, tracing, audit requirements | **Mandatory** for agent execution / case-decision workflow changes |
 | `docs/TESTING.md` | Full testing taxonomy and safety-critical tests | **Mandatory, always** (to determine required coverage) |
 | `docs/DATA_AND_DATASET_STRATEGY.md` | Dataset sourcing, synthetic data rules, governance | Conditional — data ingestion/generation/fixture work |
+| [Current status](STATE.md) | Cited implementation and gaps | First |
 | `docs/SOURCE_APPROVAL_REGISTRY.md` | Policy source-approval registry, canonical byte framing, and DB verifier contract (M1) | Conditional — policy ingestion/registry/copilot provenance work |
 
 ---

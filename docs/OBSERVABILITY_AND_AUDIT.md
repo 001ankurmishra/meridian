@@ -1,5 +1,7 @@
 # Observability, Logging & Audit — Project Meridian
 
+Design requirements describe intended behavior. Treat unverified controls as PLANNED. See [current status](STATE.md) for implementation evidence.
+
 **Read every coding session?** Yes, for any change to agent execution, tool calls, or case-decision workflows.
 
 ---

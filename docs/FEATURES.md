@@ -1,5 +1,7 @@
 # Feature Specification — Project Meridian
 
+Feature requirements are PLANNED unless linked to implementation evidence. See [current status](STATE.md) for implementation evidence.
+
 **Read every coding session?** Yes, for the feature area being touched.
 
 Each feature below states its phase (per `docs/ROADMAP.md`), the module(s) that own it (`docs/ARCHITECTURE.md` §3), and its Definition of Done reference (`docs/DEVELOPMENT_RULES.md` §6).
@@ -50,7 +52,7 @@ Every finding produced by any agent must be backed by one or more `evidence` rec
 
 **Phase:** MVP · **Module:** `agents.report`
 
-Synthesizes `findings`/`evidence`/`recommendations` into the structured report format defined in `docs/DESIGN.md` §6. Refuses to generate a report — or clearly marks it incomplete — when evidence sufficiency isn't met. Report language avoids accusatory framing (`docs/AI_SAFETY_AND_GUARDRAILS.md`). An authenticated supplementary copilot draft endpoint (`/cases/{id}/investigations/{run_id}/copilot-draft`) provides non-authoritative extractive claim and policy provenance assistance using an offline deterministic `MockProvider`; live LLM generation is unimplemented and deferred.
+Synthesizes `findings`/`evidence`/`recommendations` into the structured report format defined in `docs/DESIGN.md` §6. Refuses to generate a report — or clearly marks it incomplete — when evidence sufficiency isn't met. Report language avoids accusatory framing (`docs/AI_SAFETY_AND_GUARDRAILS.md`). An authenticated supplementary copilot draft endpoint (`/cases/{id}/investigations/{run_id}/copilot-draft`) provides non-authoritative extractive claim and policy provenance assistance using an offline deterministic `MockProvider`; hosted generation is PLANNED under ADR-0003.
 
 ## F8. Human Review & Decision Workflow
 

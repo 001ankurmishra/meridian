@@ -1,5 +1,7 @@
 # Security & AI Safety Requirements — Project Meridian
 
+Design requirements describe intended behavior. Treat unverified controls as PLANNED. See [current status](STATE.md) for implementation evidence.
+
 **Read every coding session?** Yes, for any change touching auth, data access, agent tools, or external input.
 
 ---

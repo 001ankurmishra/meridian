@@ -1,5 +1,7 @@
 # Product Brief — Project Meridian
 
+Design requirements describe intended behavior. Treat unverified controls as PLANNED. See [current status](STATE.md) for implementation evidence.
+
 **Read every coding session?** Conditionally (product/feature work — yes; pure infra/refactor — optional)
 
 ---

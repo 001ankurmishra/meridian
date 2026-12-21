@@ -15,3 +15,5 @@
 ## UNKNOWN
 
 - Independent policy grades and generalization beyond the evaluated data remain unknown. See [reviewer disclosure](evaluation/v7/reviewer-pack/disclosure.md) and [evaluation limits](EVALUATION.md).
+
+- Hosted implementation and measurement follow the [approved provider decision](decisions/0003-llm-provider-abstraction.md).

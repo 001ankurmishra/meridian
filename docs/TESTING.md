@@ -99,11 +99,11 @@ replace the environment. Do not run dependency synchronization concurrently with
 To protect the development database (`meridian_db:5432`) and unapproved databases from accidental schema modification, data corruption, or destructive migration teardown, Project Meridian enforces a fail-closed safety boundary.
 
 #### Architecture and Invariants
-- **Dedicated Compose Service (`docker-compose.test.yml`):** Runs an isolated PostgreSQL/pgvector container (`meridian-test-db`) bound exclusively to loopback `127.0.0.1:55432`.
+- **Dedicated Compose Service (`docker-compose.test.yml`):** Runs an isolated PostgreSQL/pgvector container (service `db` in project `meridian-test`) bound exclusively to loopback `127.0.0.1:55432`.
 - **Dedicated Test Database:** The test database is named `meridian_test`. Connecting to `meridian_db` or port `5432` during tests is rejected fail-closed.
 - **Disposable In-Memory Storage (tmpfs):** The PostgreSQL data directory `/var/lib/postgresql/data` is mounted as tmpfs. All state is held in memory and discarded when the container stops or is removed.
 - **Canonical Database Marker:** Initialized via `docker/postgres-init/03-set-disposable-marker.sh`, setting `meridian.disposable_test_db = 'on'` via `ALTER DATABASE meridian_test SET ...`.
-- **Least-Privilege Role Separation:** Reuses the project's role initialization scripts (`01-init-roles.sh`, `02-init-extensions.sh`):
+- **Least-Privilege Role Separation:** Reuses the project's role initialization scripts (`docker/postgres-init/01-create-app-role.sh`, `docker/postgres-init/02-create-loader-role.sh`):
   - Migrator / superuser role: `meridian_user` (`DATABASE_URL`)
   - Application runtime role: `meridian_app` (`APP_DATABASE_URL`)
   - Data loader role: `meridian_loader` (`LOADER_DATABASE_URL`)

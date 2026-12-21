@@ -73,12 +73,12 @@ All AI/DB/agent activity is written to the append-only audit log (`docs/OBSERVAB
 | `agents.policy` | Policy/regulatory retrieval via RAG (read-only) | — (reads `documents`, `document_chunks`) |
 | `agents.sanctions` | Deterministic customer/watchlist candidate screening against a pinned synthetic watchlist (ADR-0008, Tasks 23–24). Wired into orchestrator dispatch, two-stage persistence, audit trail, and report rendering. Must not autonomously determine sanctions/AML guilt. | — (reads `watchlist_entries`, `customers`) |
 | `agents.report` | Evidence-backed report synthesis; enforces no-unsupported-conclusions rule | `findings`, `recommendations` |
-| `risk_engine` | ML-based anomaly/risk scoring (batch and on-demand) | `risk_signals` |
+| `risk_engine` | Deterministic prototype signals under ADR-0005 | `risk_signals` |
 | `evidence` | Canonical evidence records linking findings to source data | `evidence` |
 | `review` | Human approval workflow, decision capture | human decision fields on `cases`/`investigation_runs` |
 | `audit` | Append-only logging of agent/tool/human actions (`audit_events`, F8); read-only reconstruction of a case's full investigation history for display/audit (`get_case_audit_trail`, F9) | `audit_events` |
 | `identity` | AuthN/AuthZ, RBAC, `GET /me` (`src/meridian/api/me.py`, returns `user_id` and `role` only) | `users`, `api_tokens` (see `docs/DATABASE_SCHEMA.md`) |
-| `agents.policy.retrieval` | Hybrid retrieval (PostgreSQL FTS + pgvector cosine + RRF) inside `src/meridian/agents/policy/retrieval.py` (no separate `src/meridian/retrieval/` package) | — |
+| `agents.policy.retrieval` | Hybrid retrieval (PostgreSQL FTS + pgvector cosine + RRF) inside `src/meridian/agents/policy/retrieval.py` | — |
 | `entity_resolution` | Deterministic exact-match logic for customer identities (ADR-0006 D1). Read-only. Produces candidate links for human review. Unwired: not consumed by GraphAgent, orchestrator, evidence, report, risk, or UI paths; persistence deferred (ADR-0006 D5). | — (reads `customers`) |
 
 Each module exposes a narrow internal interface; other modules must not reach into another module's tables directly except through its interface. This is enforced by code review discipline (documented here) rather than physical service separation, given the modular-monolith choice — **ASSUMPTION**: this discipline is sufficient at current project scale; revisit if the codebase grows past what one team can review effectively.
@@ -89,7 +89,7 @@ Each module exposes a narrow internal interface; other modules must not reach in
 
 Per `CLAUDE.md` §6, every agent is documented here with responsibility, inputs/outputs, tools, permissions, and failure behavior.
 
-### 4.1 Orchestrator (not itself an "agent" with an LLM persona — a deterministic controller with LLM-assisted planning)
+### 4.1 Orchestrator (not itself an "agent" with an LLM persona — a deterministic controller)
 
 - **Responsibility:** Determine investigation state; decide which agents/tools are necessary for a given alert; enforce evidence-sufficiency and permission rules; handle agent failures; prevent report generation on incomplete/unsupported investigations; maintain traceability.
 - **Inputs:** Alert record, case state.
@@ -112,7 +112,7 @@ Per `CLAUDE.md` §6, every agent is documented here with responsibility, inputs/
 - **Outputs:** Subgraph structure, flagged patterns (cycle detection, outbound chain depth). Graph structure signals execute deterministic traversals and return factual structural properties, truncated to depth 0 or boolean anomalies without inherent AML risk labels. These outcomes are returned to the orchestrator.
 - **Tools:** Read-only graph-construction queries over PostgreSQL (`graph_relationships`, `transactions`); in-process NetworkX analysis.
 - **Permissions:** Read-only.
-- **Failure behavior:** Bounded hop-depth and node-count limits to prevent runaway queries; on limit-exceeded, return a partial graph explicitly marked as partial (truncated). Note: Graph structure signals (cycle detection, chain depth) execute with their own deterministic traversal limits (`MAX_CYCLE_HOPS`, `MAX_CHAIN_HOPS`), which are independent of the LLM-driven or interactive GraphAgent subgraph depth limit. An incomplete/truncated subgraph retrieval resulting from either limit MUST NOT be presented as a definitive graph finding (it must be suppressed or flagged as partial).
+- **Failure behavior:** Bounded hop-depth and node-count limits to prevent runaway queries; on limit-exceeded, return a partial graph explicitly marked as partial (truncated). Note: Graph structure signals (cycle detection, chain depth) execute with their own deterministic traversal limits (`MAX_CYCLE_HOPS`, `MAX_CHAIN_HOPS`), which are independent of the GraphAgent subgraph depth limit. An incomplete/truncated subgraph retrieval resulting from either limit MUST NOT be presented as a definitive graph finding (it must be suppressed or flagged as partial).
 
 ### 4.4 PolicyAgent
 - **Responsibility:** Retrieve relevant internal AML policy / regulatory guidance passages for the case's alert pattern.
@@ -129,7 +129,7 @@ Per `CLAUDE.md` §6, every agent is documented here with responsibility, inputs/
 - **Tools:** Read access to evidence/findings store; write access limited to draft report fields (not case disposition).
 - **Permissions:** No write access to case status, account status, or any downstream system.
 - **Failure behavior:** If evidence coverage for a candidate finding is insufficient, omit or explicitly flag that finding as unsupported rather than including it.
-- **Supplementary copilot draft:** An authenticated read-only copilot draft endpoint (`/cases/{case_id}/investigations/{run_id}/copilot-draft`) provides non-authoritative extractive claim and policy provenance assistance using an offline deterministic `MockProvider`; live LLM generation is unimplemented and deferred (ADR-0003 Proposed).
+- **Supplementary copilot draft:** An authenticated read-only copilot draft endpoint (`/cases/{case_id}/investigations/{run_id}/copilot-draft`) provides non-authoritative extractive claim and policy provenance assistance using an offline deterministic `MockProvider`; hosted generation is PLANNED under ADR-0003.
 
 ### 4.6 CaseAgent (case-note support, Phase 2)
 - **Responsibility:** Assist analysts with controlled case-note operations (e.g., drafting a note for analyst review before it's saved).
@@ -218,11 +218,11 @@ Each choice below is evaluated against the brief's suggested stack, not accepted
 | NetworkX | **Adopted** | Sufficient for in-process graph construction/analysis at this data scale; no need for a distributed graph engine | Yes | Neo4j (deferred, ADR-0002), igraph (comparable, NetworkX chosen for Python-native ergonomics) |
 | Neo4j | **Deferred** | Only justified if graph complexity/scale outgrows PostgreSQL-adjacency + NetworkX — not true for MVP synthetic dataset sizes | No (Phase 2/3 candidate) | — |
 | scikit-learn / XGBoost | **Not used** (`scikit-learn` is a transitive dependency only in `uv.lock`; `XGBoost` is not installed or used) | No ML classifier is wired into runtime; composite scoring is gated on ADR-0005 G1 | No | — |
-| PyTorch | **Transitive dependency (CPU inference); GNN/deep-learning research deferred to Phase 4** | Pulled in transitively by `sentence-transformers` for local `BAAI/bge-small-en-v1.5` embeddings; no GNN or deep-learning model is trained or used | Yes (transitive) | — |
+| PyTorch | **Transitive dependency (CPU inference); GNN/deep-learning research deferred to Phase 4** | Pulled in transitively by `sentence-transformers` for local EXTERNAL `BAAI/bge-small-en-v1.5` embeddings; no GNN or deep-learning model is trained or used | Yes (transitive) | — |
 | React/Next.js | **Deferred** (Streamlit remains the UI through Phase 3) | Needed for the multi-panel investigation workspace UX (`docs/DESIGN.md`); a Streamlit MVP is an acceptable interim per brief, but the target UX (graph view, evidence panels, review controls) benefits from a real frontend framework | No (documented option, not a scheduled item) | Streamlit-only (rejected long-term — insufficiently flexible for the target UX) |
 | Docker | **Adopted** | Standard local-dev/deployment reproducibility | Yes | — |
 | OpenTelemetry | **Deferred** | Structured JSON logging and PostgreSQL append-only audit trail provide sufficient traceability for prototype scope; full OTel tracing is deferred | No (MVP/Phase 3 uses structured logging + DB audit trail) | — |
-| LLM Provider | **Deferred (offline MockProvider only)** | Live LLM integration is unimplemented and deferred (ADR-0003 Proposed); an offline deterministic MockProvider is used for supplementary extractive drafts | No (offline MockProvider only) | Direct SDK coupling — rejected |
+| LLM Provider | **Deferred (offline MockProvider only)** | Hosted drafts are PLANNED under ADR-0003; an offline deterministic MockProvider is used for supplementary extractive drafts | No (offline MockProvider only) | Direct SDK coupling — rejected |
 
 **Do not introduce Kafka, Kubernetes, Neo4j, multiple databases, or additional microservices without a new ADR justifying a demonstrated requirement.**
 

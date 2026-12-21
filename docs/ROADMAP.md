@@ -1,5 +1,7 @@
 # Implementation Roadmap — Project Meridian
 
+Dated milestones describe past snapshots. Future phases are PLANNED. See [current status](STATE.md) for implementation evidence.
+
 **Read every coding session?** Reference document — check the current phase before proposing new scope.
 
 ---

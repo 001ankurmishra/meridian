@@ -1,5 +1,7 @@
 # Meridian — One-Page Evidence Summary
 
+Historical portfolio snapshot before ADR-0003 acceptance. Check [current status](../STATE.md) before reuse.
+
 **Project:** Meridian AML Investigation Copilot  
 **Engineering Status:** Prototype-Grade (Phases 0–3 Technical Closure)  
 **Portfolio Evidence Pack v1 Milestone Status:** PARTIALLY COMPLETE (Documentation preparation: COMPLETE; Genuine application screenshots: PENDING)  

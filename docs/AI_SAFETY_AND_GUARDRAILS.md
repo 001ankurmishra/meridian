@@ -17,7 +17,7 @@ No agent, orchestrator, or LLM call in this system may, on its own authority:
 - Make a final suspicious-activity determination
 - Take any irreversible financial or account action
 
-**Enforcement mechanism (not just a prompt instruction):** these actions correspond to specific state transitions in `accounts.status` and `cases.status` (`docs/DATABASE_SCHEMA.md`). The API endpoints that perform these transitions require an authenticated human actor with the appropriate RBAC role (`docs/SECURITY.md` §3) and are not reachable by any agent's tool set. There is no code path by which an LLM's output alone triggers one of these transitions. If a future feature seems to require this, it must be raised as an architecture conflict per `CLAUDE.md` §9, not implemented as a shortcut.
+**Enforcement mechanism (not just a prompt instruction):** these actions correspond to specific state transitions in `accounts.status` and `cases.status` (`docs/DATABASE_SCHEMA.md`). There is no account freeze, closure or filing API. Human case decisions require an authenticated human actor with the appropriate RBAC role (`docs/SECURITY.md` §3) and are not reachable by any agent's tool set. There is no code path by which an LLM's output alone triggers one of these transitions. If a future feature seems to require this, it must be raised as an architecture conflict per `CLAUDE.md` §9, not implemented as a shortcut.
 
 ---
 
@@ -89,7 +89,7 @@ MVP risk scoring is PROTOTYPE-tier by design (`docs/FEATURES.md` F10) and must b
 
 | Failure | Required behavior |
 |---|---|
-| LLM unavailable | Queue the investigation step for retry; do not silently skip evidence collection; surface a clear "pending" state to the analyst |
+| LLM unavailable | Surface UNAVAILABLE for the supplementary draft. The deterministic report remains independent. See `src/meridian/copilot/drafts.py`. |
 | No relevant policy retrieved | Mark policy evidence as unavailable; report explicitly states no applicable policy was found, rather than omitting the section |
 | Conflicting data across agents | Flag for human review; do not have the ReportAgent silently pick one signal over another without surfacing the conflict |
 | Low-confidence output | Escalate / label LOW, do not round up to MEDIUM/HIGH for narrative convenience |

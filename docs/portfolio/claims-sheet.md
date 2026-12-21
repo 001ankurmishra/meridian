@@ -1,5 +1,7 @@
 # Meridian — Resume & LinkedIn Defensible Claims Sheet
 
+Historical portfolio snapshot before ADR-0003 acceptance. Check [current status](../STATE.md) before reuse.
+
 **Document:** Professional Portfolio & Interview Claims Guide  
 **Portfolio Evidence Pack v1 Milestone Status:** PARTIALLY COMPLETE (Documentation preparation: COMPLETE; Genuine application screenshots: PENDING)  
 

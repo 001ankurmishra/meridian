@@ -1,5 +1,7 @@
 # Meridian AML investigation copilot
 
+Read [current status](docs/STATE.md) first.
+
 Meridian is a **synthetic-data prototype** for human AML investigators. It gathers
 traceable evidence, computes deterministic transaction and graph signals,
 retrieves policy references, screens a synthetic watchlist, and assembles reports

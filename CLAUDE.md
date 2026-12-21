@@ -20,7 +20,7 @@ You (the coding agent) are acting as a contributing engineer on a **simulated pr
 
 You must read, in this order, before making any change:
 
-1. This file (`CLAUDE.md`) — in full.
+1. Read [current status](docs/STATE.md) first. Never claim anything without citing a file, test, commit or command. Then read this file (`CLAUDE.md`) — in full.
 2. `docs/ARCHITECTURE.md` — for the component(s) you are touching.
 3. `docs/DATABASE_SCHEMA.md` — if the change touches data.
 4. `docs/DEVELOPMENT_RULES.md` — always.
@@ -70,7 +70,7 @@ When making or documenting a non-trivial technical claim, classify it:
 | **EXTERNAL** | Depends on an external source (library docs, regulatory text, dataset license) that must be verified against that source |
 
 Before using any library, API, or framework feature you have not used elsewhere in this repo, verify it against, in this priority order:
-1. Existing project dependencies (`pyproject.toml` / `package.json` / lockfiles)
+1. Existing project dependencies (`pyproject.toml` / lockfiles)
 2. The installed package's actual API (inspect the installed version, don't assume from memory)
 3. Official documentation for that exact installed version
 4. Existing usage patterns already in this repository
@@ -249,4 +249,4 @@ This documentation system does not make hallucination or unsafe behavior *imposs
 
 ## 12. Document Map
 
-See `docs/DECISIONS.md` §"Documentation Inventory" for the full list and read-frequency of every document. At minimum, every session reads `CLAUDE.md` + the docs relevant to the area of change, per §1 above.
+See `docs/DECISIONS.md` §"Documentation Inventory" for the core reading list and [documentation audit](docs/DOC_AUDIT.md) for the file inventory. At minimum, every session reads `CLAUDE.md` + the docs relevant to the area of change, per §1 above.

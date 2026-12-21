@@ -3,7 +3,7 @@
 Status: Accepted
 Date: 2026-10-03
 
-## Context
+## Historical context at decision time
 
 - FACT: F10 (`docs/FEATURES.md`) describes MVP risk scoring as PROTOTYPE tier, to be replaced in Phase 2 by an experimentally validated model; F14 describes training/validation against labeled synthetic patterns "where applicable". `docs/ROADMAP.md` lists "Calibrated risk scoring (replacing prototype weights) with documented methodology and evaluation" in Phase 2 scope.
 - FACT: The current risk engine (`src/meridian/risk_engine/risk_signals.py`) passes the amount-deviation multiple through as the score value, with weight 1.0 and methodology PROTOTYPE.
@@ -12,7 +12,7 @@ Date: 2026-10-03
 - FACT: `docs/DECISIONS.md` anticipates a risk-scoring ADR around Phase 2 calibration work.
 - Consequence: weights or thresholds fitted to these corpora would encode generation parameters, which `CLAUDE.md` §10 and `docs/EVALUATION.md` §9 prohibit presenting as validated.
 
-## Decision (Proposed)
+## Decision (Accepted)
 
 D1. Meridian does not present an aggregate numeric risk score or risk level derived from parameters fitted to the v0.x synthetic corpora. F10 continues to surface per-signal derived values,
     labelled PROTOTYPE. This describes the current behaviour and changes no code.

@@ -17,5 +17,5 @@ We selected **BAAI/bge-small-en-v1.5** via `sentence-transformers` for local inf
 
 ## Consequences
 - Requires `sentence-transformers` runtime dependency.
-- First execution downloads the model weights locally, which must be cached.
+- The [Docker build](../../Dockerfile) primes the model cache. Offline runtime needs the cached revision.
 - pgvector columns must be sized to `vector(384)`.
