@@ -1268,3 +1268,10 @@ Aggregate schema-type diagnostic (no row values printed) across all `755,540` ar
 - **Not real-world screening performance:** This measures symmetric multi-name/alias overlap on a sampled snapshot of OpenSanctions record-linkage pairs across mixed FollowTheMoney entity types (`Person`, `Company`, `Organization`, `Position`, etc.), not just `Person` entities. In particular, `mixed_script_pair` recall (`81.20%`) benefits from cross-script aliases carried on **both** entities in OpenSanctions; runtime F11 screens a single customer name against watchlist aliases, so runtime cross-script recall would be lower whenever a customer provides only one script.
 - **F1 is companion-only and non-comparable:** `F1` (`0.897422` / `89.74%`) is shown only alongside precision and recall and is not comparable with the external `91.33%` / `85.80%` figures from `arXiv:2603.11051` (§5 above), which use different methods, splits, and pair definitions. Neither external figure is a target or pass/fail bar.
 - **Non-commercial license:** Raw data is CC BY-NC 4.0 and is not committed, redistributed, or used inside the application or database.
+
+## External transaction signals v1 — frozen before measurement
+
+[ADR-0011](decisions/0011-external-transaction-evaluation.md) defines the
+six cells, exact inputs, eligibility, split and paired tests. PROTOTYPE only.
+Primary endpoint is the 5% precision gain against the stronger of random
+and amount-only on matched support. No fitting, calibration or pooling.
