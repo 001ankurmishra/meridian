@@ -3,6 +3,16 @@
 #
 # Extends Gitleaks default ruleset.
 # All historic false positives are narrowly tracked with exact fingerprints in .gitleaksignore.
+# The single allowlist below covers only SHA-256 pair-key hashes in the ADR-0010 aggregate artifact
+# (49,892 lines matching generic-api-key); all other lines and files remain fully scanned.
 
 [extend]
 useDefault = true
+
+[[allowlists]]
+description = "ADR-0010 OpenSanctions Pairs artifact: SHA-256 pair_key_hash entries only (no raw IDs or secrets)"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['^docs/evaluation/external/opensanctions-pairs-v1\.json$']
+regexTarget = "line"
+regexes = ['^\s*\{"label":"(positive|negative)","pair_key_hash":"[0-9a-f]{64}"\},?\s*$']
