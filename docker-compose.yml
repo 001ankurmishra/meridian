@@ -25,6 +25,23 @@ services:
       timeout: 6s
       retries: 12
 
+  frontend:
+    build: ./frontend
+    environment:
+      MERIDIAN_API_BASE_URL: http://app:8000
+      MERIDIAN_WEB_ORIGIN: ${MERIDIAN_WEB_ORIGIN:-http://127.0.0.1:3000}
+      MERIDIAN_SESSION_KEY: ${MERIDIAN_SESSION_KEY:-}
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/overview').then(r=>process.exit(r.ok?0:1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
   ui:
     image: meridian-prototype:local
     command: ["python", "-m", "streamlit", "run", "ui/streamlit_app.py", "--server.address=0.0.0.0", "--server.port=8501", "--browser.gatherUsageStats=false"]

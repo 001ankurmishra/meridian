@@ -22,3 +22,4 @@ scratch
 **/.env.*
 **/*.pem
 **/*.key
+frontend/
