@@ -1309,3 +1309,32 @@ IBM RUN NOT PERFORMED (no Kaggle access). Both IBM amount and velocity
 are unmeasured PROXY cells. Small has about ten days of history and no
 customer ownership mapping. See [manual access](evaluation/external/IBM-HOW-TO.md).
 No pooling, fitted score, calibration or real-world detection claim.
+
+## Independent policy retrieval v7 — PROPOSED, frozen specification, unexecuted
+
+Distribute only the [reviewer pack](evaluation/v7/reviewer-pack/README.md).
+Keep all outputs hidden. Require disclosure, 30 unique questions frozen
+before review, exhaustive judgments against the packaged passages, valid
+IDs and aligned integer grades 0–3. Reject contradictory no-policy flags,
+duplicate IDs, missing rows or exposure to outputs before submission.
+Retain the disclosure separately. Hash the accepted forms and corpus before
+running any method. If independence cannot be established, report blocked.
+No generated labels or reuse of previously measured questions.
+
+Use the original policy texts once, with registry-verified chunking.
+Map Dn-Pj to one-based corpus order and zero-based chunk index. Evaluate
+each question verbatim against identical chunks. Rank the first five by
+English FTS ts_rank_cd (matches only), exact prefixed BGE cosine and
+production hybrid RRF k=60 respectively. Use runtime deterministic tie
+ordering. Keyword abstains on no match, semantic on missing/nonfinite
+maximum or max cosine below 0.620313, hybrid per ADR-0009. No retuning.
+
+Grades 2–3 are relevant. Macro-average over answerable queries, counting
+abstention as zero. For k=1,5 score Hit@k (any relevant), P@k (relevant
+count divided by k including empty slots), R@k (fraction of relevant IDs
+found). MRR uses reciprocal first relevant rank through five, zero on miss.
+nDCG@5 is sum of (2^grade−1)/log2(rank+1) divided by the ideal top-five
+sum. For all questions report counts and abstention precision (correct
+abstentions / all abstentions) and recall (correct abstentions / all
+no-policy questions). Mark zero denominators undefined. Report paired
+per-method differences descriptively, PROTOTYPE. No HELDOUT reruns.
