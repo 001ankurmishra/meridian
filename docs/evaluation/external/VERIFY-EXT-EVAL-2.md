@@ -1,13 +1,13 @@
 # Verify External Evaluation 2
 
 REPORTED · PROTOTYPE · synthetic. No real-world AML detection performance established.
-Run from the repository root in Bash or zsh with the existing locked .venv,
+Run all commands in zsh on macOS from the repository root with the locked .venv,
 cached model and Docker test image. Keep shell tracing off. No evaluation
 command is required. Do not open reserved rows.
 
 ## Check the snapshot
 
-```bash
+```zsh
 git status --short
 git branch --show-current
 git log --oneline 3b6be49..HEAD
@@ -23,7 +23,7 @@ and the last command prints ancestor.
 Use the same shell throughout. These commands take test URLs only from
 the tracked CI configuration. Keep the demo database separate.
 
-```bash
+```zsh
 docker compose -f docker-compose.test.yml up -d --wait --pull never
 source <(sed -nE 's/^ +((APP_|LOADER_)?DATABASE_URL): (.*)$/export \1="\3"/p' .github/workflows/ci.yml)
 export HF_HUB_OFFLINE=1
@@ -44,9 +44,9 @@ Always run the teardown even if a check fails. It removes disposable data.
 
 Run pip-audit only on an internet-connected machine.
 
-```bash
+```zsh
 .venv/bin/pip-audit
-gitleaks git --redact --no-banner --log-opts='f017fda..HEAD'
+gitleaks git --redact --no-banner --log-opts='3b6be49..HEAD'
 ```
 
 TAKEN FROM EARLIER REPORT — latest offline audit was incomplete. A prior
@@ -57,7 +57,7 @@ SEEN THIS SESSION — gitleaks printed “no leaks found”.
 
 ## Inputs and internal consistency
 
-```bash
+```zsh
 git check-ignore scratch/ext2/{HI,LI}-Small_Trans.csv
 git ls-files scratch/
 shasum -a 256 scratch/ext2/{HI,LI}-Small_Trans.csv
