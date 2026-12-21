@@ -119,7 +119,7 @@ transactions, graph data, four policy documents, ten chunks, a synthetic watchli
 and two development users. It refuses to clear source data after alerts exist;
 do not bypass that check to reseed a used database.
 
-Issue a short-lived token in your own terminal, then enter it in the UI:
+Issue a short-lived token in your own terminal, then enter the `Token:` value in the UI sidebar. The `Token ID` is for revocation only:
 
 ```bash
 docker compose run --rm maintenance python -m meridian.identity.cli issue dev.senior.analyst.1@meridian.local --ttl 1 --label local-demo
@@ -132,7 +132,7 @@ returned token ID:
 docker compose run --rm maintenance python -m meridian.identity.cli revoke TOKEN_ID
 ```
 
-After entering the token, the first-run form is prefilled with the seeded values:
+After entering the token, use **Guided demo → Create case and investigate**. Review the report, then open **Human Decision**. The detailed screens remain available. The seeded values are:
 
 - Customer ID: `04544721-686b-5e18-b4ad-1599f66d6cb3` (synthetic Rahul Sharma).
 - Alert type: `large_transaction`.

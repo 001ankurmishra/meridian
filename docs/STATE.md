@@ -23,3 +23,7 @@
 
 - The [primary result](evaluation/hosted/primary.json) records a response for request 4 without the raw contents. The exact rejection cause is unknown. The 120B model was unmeasured under the [pass rule](evaluation/hosted/PROTOCOL.md).
 - Independent policy grades and generalization beyond the evaluated data remain unknown. See [reviewer disclosure](evaluation/v7/reviewer-pack/disclosure.md) and [evaluation limits](EVALUATION.md).
+
+## Guided local demo
+
+The [Streamlit guided view](../ui/streamlit_app.py) accepts an existing bearer token, creates a seeded synthetic case, runs the deterministic investigation, fetches the report and supplementary draft, and opens the report for review. It keeps the Case ID in the session. The human decision screen remains a separate explicit step. The backend still enforces role, evidence and decision checks in [case routes](../src/meridian/api/cases.py). This view requires a senior analyst token and the seeded synthetic customer and transaction. Token issuance remains a [maintenance command](../README.md#local-docker-demonstration).
