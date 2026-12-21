@@ -772,3 +772,66 @@ def test_fresh_process_live_provider_import_isolation(
     assert res.returncode == 0, (
         f"Import isolation check failed:\n{res.stderr}\n{res.stdout}"
     )
+
+
+def test_hosted_route(
+    client: TestClient,
+    policy_db_seeded: tuple[uuid.UUID, uuid.UUID, uuid.UUID, str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    superuser_engine: Engine,
+) -> None:
+    import httpx
+
+    from meridian.copilot.drafts import MockProvider
+    from meridian.copilot.hosted import PRIMARY
+
+    case, run, _, token = policy_db_seeded
+    with superuser_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE findings SET observed_fact=:fact "
+                "WHERE investigation_run_id=:run AND observed_fact=:old"
+            ),
+            {
+                "fact": "Graph cycle: 3 directed TRANSACTED_WITH "
+                "relationship(s) form a cycle through the account.",
+                "old": "Recorded amount is INR 100.00.",
+                "run": run,
+            },
+        )
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setenv("LLM_API_KEY", "offline-only")
+    seen = []
+
+    async def send(
+        self: httpx.AsyncHTTPTransport, request: httpx.Request
+    ) -> httpx.Response:
+        payload = json.loads(request.content)["messages"][1]["content"]
+        seen.append(payload)
+        content = await MockProvider().generate_structured("", payload, "")
+        return httpx.Response(
+            200,
+            json={
+                "model": PRIMARY,
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": content},
+                    }
+                ],
+            },
+        )
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", send)
+    resp = client.get(
+        f"/cases/{case}/investigations/{run}/copilot-draft",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert (
+        len(seen) == 1 and token not in seen[0] and "policy_provenance" not in seen[0]
+    )
+    assert resp.json()["status"] == "DRAFT"
+    assert resp.json()["authoritative"] is False
+    assert resp.json()["model_identifier"] == "openai:gpt-oss-20b"

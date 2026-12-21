@@ -655,8 +655,8 @@ elif current_view == "Report":
             expanded=False,
         ):
             st.warning(
-                "NON-AUTHORITATIVE SUPPLEMENTARY DRAFT: This draft is generated "
-                "by an offline deterministic model for review assistance only. "
+                "NON-AUTHORITATIVE SUPPLEMENTARY DRAFT: "
+                "Human review required. "
                 "It does NOT replace the authoritative investigation report or "
                 "human analyst judgment."
             )
@@ -692,6 +692,11 @@ elif current_view == "Report":
                         st.write(f"**Draft Status**: {d_status}")
                         if d_status == "DRAFT":
                             m_id = draft_data.get("model_identifier")
+                            st.warning(
+                                "Offline deterministic mock · Non-authoritative"
+                                if m_id == "deterministic-mock-v1"
+                                else "AI-generated · Non-authoritative"
+                            )
                             p_ver = draft_data.get("prompt_version")
                             p_hash = draft_data.get("package_hash")
                             st.caption(

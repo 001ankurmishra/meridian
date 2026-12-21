@@ -1,4 +1,1 @@
-"""Offline evidence-grounded draft boundary.
-
-Authenticated offline route, no live adapter.
-"""
+"""Evidence-grounded supplementary drafts. Offline by default."""
