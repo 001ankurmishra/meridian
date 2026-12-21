@@ -27,6 +27,14 @@ pytest_addoption = guard_addoption
 pytest_collection_modifyitems = guard_collection_modifyitems
 
 
+@pytest.fixture(autouse=True)
+def isolate_hosted_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Prevent inherited provider credentials or settings from enabling live tests."""
+    for name in tuple(os.environ):
+        if name.startswith("LLM_"):
+            monkeypatch.delenv(name)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def run_migrations(request: pytest.FixtureRequest) -> Generator[None, None, None]:
     """

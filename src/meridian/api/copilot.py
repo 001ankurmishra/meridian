@@ -110,10 +110,13 @@ async def get_copilot_draft(
     else:
         from meridian.copilot.hosted import VERSION, HostedProvider, project
 
+        local_limitations = package.limitations
         package = project(package)
         provider = HostedProvider(package)
         result = replace(
-            await generate_draft(package, provider, 16), prompt_version=VERSION
+            await generate_draft(package, provider, 16),
+            prompt_version=VERSION,
+            limitations=local_limitations + package.limitations,
         )
         logger.info(
             "draft model=%s hash=%s status=%s attempts=%d prompt=%s",

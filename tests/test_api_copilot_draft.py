@@ -835,3 +835,5 @@ def test_hosted_route(
     assert resp.json()["status"] == "DRAFT"
     assert resp.json()["authoritative"] is False
     assert resp.json()["model_identifier"] == "openai:gpt-oss-20b"
+    assert any("Human review required" in s for s in resp.json()["limitations"])
+    assert "Human review required" not in seen[0]
