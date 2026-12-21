@@ -1,5 +1,6 @@
 """Streamlit renders authoritative states and bounded request failures."""
 
+from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, patch
 
@@ -19,7 +20,9 @@ STATES = [
 
 
 def app() -> AppTest:
-    at = AppTest.from_file("../ui/streamlit_app.py")
+    at = AppTest.from_file(
+        str(Path(__file__).resolve().parents[1] / "ui/streamlit_app.py")
+    )
     at.session_state["api_token_input"] = "synthetic-test-token"
     at.session_state["active_case_id"] = "synthetic-case"
     return at.run()

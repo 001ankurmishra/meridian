@@ -237,3 +237,5 @@ Scope (Feature F18):
 ## Cross-Phase Rule
 
 No phase's "advanced" features should be pulled forward merely because they'd look impressive in a demo. `CLAUDE.md` §9 (Change Management) governs any request to jump phases — the conflict must be raised and a decision made explicitly, not silently absorbed.
+
+2026-12-21 — ADR-0011 PROTOTYPE: SynthAML velocity showed no demonstrated ranking value at the frozen budgets. IBM Small remains unmeasured pending Kaggle access.

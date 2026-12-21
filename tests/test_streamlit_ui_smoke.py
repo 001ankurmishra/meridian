@@ -4,6 +4,7 @@ import subprocess
 import sys
 import time
 import uuid
+from pathlib import Path
 from typing import Any, Generator
 
 import pytest
@@ -86,7 +87,9 @@ def ui_smoke_engine(run_migrations: None) -> Generator[Engine, None, None]:
 
 
 def test_ui_smoke_startup(live_server_url: str) -> None:
-    at = AppTest.from_file("../ui/streamlit_app.py")
+    at = AppTest.from_file(
+        str(Path(__file__).resolve().parents[1] / "ui/streamlit_app.py")
+    )
     at.run(timeout=10)
     assert not at.exception
 
@@ -145,7 +148,9 @@ def test_ui_smoke_happy_path(
             "COMPLETE" if with_transaction else "INCOMPLETE_INSUFFICIENT_EVIDENCE"
         )
 
-        at = AppTest.from_file("../ui/streamlit_app.py")
+        at = AppTest.from_file(
+            str(Path(__file__).resolve().parents[1] / "ui/streamlit_app.py")
+        )
         at.run(timeout=10)
 
         at.text_input(key="api_token_input").input(token.plaintext_token).run()
@@ -261,7 +266,9 @@ def test_ui_smoke_auth_boundary(live_server_url: str, ui_smoke_engine: Engine) -
         #         {"uid": uid, "cid": case_id},
         #     )
 
-        at = AppTest.from_file("../ui/streamlit_app.py")
+        at = AppTest.from_file(
+            str(Path(__file__).resolve().parents[1] / "ui/streamlit_app.py")
+        )
         at.run(timeout=10)
 
         at.text_input(key="api_token_input").input(token.plaintext_token).run()

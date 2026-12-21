@@ -1268,3 +1268,73 @@ Aggregate schema-type diagnostic (no row values printed) across all `755,540` ar
 - **Not real-world screening performance:** This measures symmetric multi-name/alias overlap on a sampled snapshot of OpenSanctions record-linkage pairs across mixed FollowTheMoney entity types (`Person`, `Company`, `Organization`, `Position`, etc.), not just `Person` entities. In particular, `mixed_script_pair` recall (`81.20%`) benefits from cross-script aliases carried on **both** entities in OpenSanctions; runtime F11 screens a single customer name against watchlist aliases, so runtime cross-script recall would be lower whenever a customer provides only one script.
 - **F1 is companion-only and non-comparable:** `F1` (`0.897422` / `89.74%`) is shown only alongside precision and recall and is not comparable with the external `91.33%` / `85.80%` figures from `arXiv:2603.11051` (§5 above), which use different methods, splits, and pair definitions. Neither external figure is a target or pass/fail bar.
 - **Non-commercial license:** Raw data is CC BY-NC 4.0 and is not committed, redistributed, or used inside the application or database.
+
+## External transaction signals v1 — frozen before measurement
+
+[ADR-0011](decisions/0011-external-transaction-evaluation.md) defines the
+six cells, exact inputs, eligibility, split and paired tests. PROTOTYPE only.
+Primary endpoint is the 5% precision gain against the stronger of random
+and amount-only on matched support. No fitting, calibration or pooling.
+
+### Measured results and limits
+
+2026-12-21 · PROTOTYPE · protocol 57f3151cd8e25b41a794b40cafae1a3115ba2e5f.
+[Aggregate export](evaluation/external/transaction-signals-v1.json) includes
+the CSV SHA-256s, split counts, tie bounds and paired bootstrap intervals.
+Both plain CSVs matched Figshare byte lengths and MD5. The offline runner
+meridian.evaluation.external.transaction_v1 reads the two numeric file IDs
+with .csv suffix under scratch/ext2 and refuses to overwrite the export.
+
+SynthAML supplied 20,000 alerts. Of 9,994 selected (1,667 Report, 8,327
+Dismiss), 67 lacked a prior debit and 43 had insufficient observation.
+Scored 9,884 (1,652 Report, 8,232 Dismiss), 98.899% coverage. Velocity
+AP 0.17945 and ROC-AUC 0.52675 (95% CI 0.51150–0.54265). Amount-only
+AP 0.16437 and ROC-AUC 0.50081 (0.48531–0.51600). Random precision
+16.714%. All 2,000 paired alert-history resamples were valid.
+
+|Budget|k|Velocity precision|Recall|Lift|Amount-only precision|95% gain interval, percentage points|
+|---|---:|---:|---:|---:|---:|---:|
+|1%|99|18.990%|1.138%|1.136|10.101%|−4.887 to +10.361|
+|5% primary|495|19.735%|5.913%|1.181|15.152%|−0.720 to +6.208|
+|10%|989|18.582%|11.125%|1.112|14.762%|−0.369 to +4.100|
+
+SynthAML velocity (PROXY) showed **no demonstrated value** at every budget.
+All lower bounds crossed zero despite positive point gains. The alert-linked
+debit count differs from runtime customer velocity. Alert selection limits
+generalization. Report/Dismiss are synthetic dispositions. Amount deviation
+is UNAVAILABLE on standardized log amounts. Beneficiary age is UNAVAILABLE
+for both datasets because registration dates are absent.
+
+IBM RUN NOT PERFORMED (no Kaggle access). Both IBM amount and velocity
+are unmeasured PROXY cells. Small has about ten days of history and no
+customer ownership mapping. See [manual access](evaluation/external/IBM-HOW-TO.md).
+No pooling, fitted score, calibration or real-world detection claim.
+
+## Independent policy retrieval v7 — PROPOSED, frozen specification, unexecuted
+
+Distribute only the [reviewer pack](evaluation/v7/reviewer-pack/README.md).
+Keep all outputs hidden. Require disclosure, 30 unique questions frozen
+before review, exhaustive judgments against the packaged passages, valid
+IDs and aligned integer grades 0–3. Reject contradictory no-policy flags,
+duplicate IDs, missing rows or exposure to outputs before submission.
+Retain the disclosure separately. Hash the accepted forms and corpus before
+running any method. If independence cannot be established, report blocked.
+No generated labels or reuse of previously measured questions.
+
+Use the original policy texts once, with registry-verified chunking.
+Map Dn-Pj to one-based corpus order and zero-based chunk index. Evaluate
+each question verbatim against identical chunks. Rank the first five by
+English FTS ts_rank_cd (matches only), exact prefixed BGE cosine and
+production hybrid RRF k=60 respectively. Use runtime deterministic tie
+ordering. Keyword abstains on no match, semantic on missing/nonfinite
+maximum or max cosine below 0.620313, hybrid per ADR-0009. No retuning.
+
+Grades 2–3 are relevant. Macro-average over answerable queries, counting
+abstention as zero. For k=1,5 score Hit@k (any relevant), P@k (relevant
+count divided by k including empty slots), R@k (fraction of relevant IDs
+found). MRR uses reciprocal first relevant rank through five, zero on miss.
+nDCG@5 is sum of (2^grade−1)/log2(rank+1) divided by the ideal top-five
+sum. For all questions report counts and abstention precision (correct
+abstentions / all abstentions) and recall (correct abstentions / all
+no-policy questions). Mark zero denominators undefined. Report paired
+per-method differences descriptively, PROTOTYPE. No HELDOUT reruns.

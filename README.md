@@ -77,7 +77,7 @@ flowchart TD
 | **[Screenshot Capture Guide](docs/portfolio/screenshot-guide.md)** | Visual verification checklist and manual capture instructions for the running UI (screenshots pending capture). |
 | **[System Architecture](docs/ARCHITECTURE.md)** | Detailed agent contracts, tool permissions, and modular monolith design. |
 | **[Authentication & RBAC](docs/decisions/0007-authentication-model.md)** | Bearer token lifecycle, SHA-256 storage, and case visibility authorization model. |
-| **[Evaluation Protocol](docs/EVALUATION.md)** | Synthetic evaluation benchmarks, held-out test splits, and cosine gate calibration. |
+| **[Evaluation Protocol](docs/EVALUATION.md)** | Synthetic evaluation benchmarks, held-out test splits, and the uncalibrated cosine gate. |
 | **[Technical Closure & Verification](docs/ROADMAP.md)** | Phase 0–3 closure record, exact CI run metrics, and deferred items inventory. |
 
 ## Local Docker demonstration
@@ -181,6 +181,23 @@ uv run --frozen --no-sync pip-audit
 
 Offline tests require the pinned model to be cached on the host. The container
 model cache is separate. Never point test URLs at the demo database.
+
+## Evaluation status
+
+**PROTOTYPE · synthetic · REPORTED until independently verified.**
+These results establish no real-world AML detection performance.
+
+IBM AMLworld HI-Small and LI-Small used USD payments only, excluding
+about 63% of transactions in each world. The amount deviation proxy passed
+the frozen ranking rule at 5% and 10% review budgets in both worlds.
+Its average precision and ROC-AUC were lower than the amount-only baseline
+in both worlds. The velocity proxy showed no demonstrated ranking value
+on either IBM world or SynthAML. Beneficiary age was untested because
+the datasets lack registration dates. Independent retrieval review is pending.
+
+[IBM results](docs/evaluation/external/IBM-RESULTS.md) ·
+[SynthAML results](docs/evaluation/external/transaction-signals-v1.json) ·
+[Verification guide](docs/evaluation/external/VERIFY-EXT-EVAL-2.md)
 
 ## Evaluations and limits
 
