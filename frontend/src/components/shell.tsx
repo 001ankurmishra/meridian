@@ -52,15 +52,16 @@ const steps = [
 ];
 const notice =
   "Synthetic prototype. Findings and recommendations require authorized human review.";
+import type { Report, Audit, Draft, decision } from "@/lib/contracts";
 export type CaseState = {
   done?: number[];
   status?: string;
   locked?: boolean;
   receipt?: string;
-  report?: unknown;
-  audit?: unknown;
-  draft?: unknown;
-  decision?: unknown;
+  report?: Report;
+  audit?: Audit;
+  draft?: Draft;
+  decision?: z.infer<typeof decision>;
 };
 type Workspace = {
   id: string;
@@ -444,7 +445,10 @@ function WorkspaceShell({
                 Enter a valid Case ID or create a new case in Case Intake.
               </Alert>
             ) : (
-              <div className="stack" key={page + id}>
+              <div
+                className="stack"
+                key={page === "overview" ? page : page + id}
+              >
                 {children}
               </div>
             )}
