@@ -120,6 +120,7 @@ def record_session_action(case_id: str, action: str) -> None:
 st.sidebar.markdown("### MERIDIAN\n**Investigation Workspace**")
 
 VIEW_OPTIONS: list[str] = [
+    "Guided demo",
     "Case Intake",
     "Investigation",
     "Report",
@@ -128,7 +129,10 @@ VIEW_OPTIONS: list[str] = [
 ]
 
 if "view" not in st.session_state:
-    st.session_state["view"] = "Case Intake"
+    st.session_state["view"] = "Guided demo"
+
+if "guided_next_view" in st.session_state:
+    st.session_state["view"] = st.session_state.pop("guided_next_view")
 
 current_view = st.sidebar.radio(
     "Navigation",
@@ -139,20 +143,27 @@ current_view = st.sidebar.radio(
 st.sidebar.markdown("---")
 current_case_val = st.session_state.get("current_case_id", "")
 case_id_input = st.sidebar.text_input(
-    "Active Case ID",
+    "Case ID (advanced)",
     value=current_case_val,
     key="active_case_id",
     help="Case UUID for investigation, report, audit trail, and decision.",
 )
 
+case_id_input = st.session_state.get("current_case_id") or case_id_input
+
 st.sidebar.markdown("---")
 st.sidebar.header("Authentication")
 api_token = st.sidebar.text_input(
-    "API Bearer Token", type="password", key="api_token_input"
+    "Login token (use the Token value, not Token ID)",
+    type="password",
+    key="api_token_input",
 )
 
 if not api_token:
-    st.warning("Please enter an API token in the sidebar to continue.")
+    st.warning(
+        "Step 1. Enter your login token in the sidebar. "
+        "The Token ID is only for revocation."
+    )
     st.stop()
 
 headers: dict[str, str] = {"Authorization": f"Bearer {api_token}"}
@@ -211,7 +222,94 @@ st.markdown("<div class='meridian-header-band'></div>", unsafe_allow_html=True)
 # ==============================================================================
 # VIEW 1: CASE INTAKE
 # ==============================================================================
-if current_view == "Case Intake":
+if current_view == "Guided demo":
+    st.header("Create a case and prepare it for review")
+    st.write(
+        "Step 2. Create one synthetic case. Meridian gathers evidence, "
+        "assembles the report, and prepares an advisory draft. "
+        "You make the final decision."
+    )
+    if st.button("Create case and investigate", key="guided_start"):
+        try:
+            identity = requests.get(
+                f"{API_BASE}/me", headers=headers, timeout=REQUEST_TIMEOUT
+            )
+            if identity.status_code != 200:
+                show_request_failure("Login", identity)
+            elif identity.json().get("role") != "senior_analyst":
+                st.error("This demo flow requires a senior analyst token.")
+            else:
+                payload = {
+                    "customer_id": str(uuid.uuid5(uuid.NAMESPACE_OID, "rahul_sharma")),
+                    "alert_type": "large_transaction",
+                    "alert_reasons": {
+                        "reason": "High value transfer to new beneficiary"
+                    },
+                    "transaction_id": str(
+                        uuid.uuid5(uuid.NAMESPACE_OID, "rahul_to_tech_sol_tx")
+                    ),
+                }
+                created = requests.post(
+                    f"{API_BASE}/cases",
+                    json=payload,
+                    headers=headers,
+                    timeout=REQUEST_TIMEOUT,
+                )
+                if created.status_code != 201:
+                    show_request_failure("Case creation", created)
+                else:
+                    case = str(created.json()["case_id"])
+                    st.session_state["current_case_id"] = case
+                    record_session_action(case, "case_created")
+                    store = get_case_store(case)
+                    investigated = requests.post(
+                        f"{API_BASE}/cases/{case}/investigate",
+                        headers=headers,
+                        timeout=INVESTIGATION_TIMEOUT,
+                    )
+                    if investigated.status_code != 200:
+                        show_request_failure("Investigation", investigated)
+                    else:
+                        store["investigation"] = investigated.json()
+                        record_session_action(case, "investigated")
+                        report = requests.get(
+                            f"{API_BASE}/cases/{case}/report",
+                            headers=headers,
+                            timeout=REQUEST_TIMEOUT,
+                        )
+                        if report.status_code != 200:
+                            show_request_failure("Report retrieval", report)
+                        else:
+                            store["report"] = report.json()
+                            record_session_action(case, "report_fetched")
+                            run = store["report"].get("investigation_run_id")
+                            if run:
+                                draft = requests.get(
+                                    f"{API_BASE}/cases/{case}/investigations/{run}/copilot-draft",
+                                    headers=headers,
+                                    timeout=REQUEST_TIMEOUT,
+                                )
+                                store["copilot_draft"] = {
+                                    "status_code": draft.status_code,
+                                    "data": draft.json()
+                                    if draft.status_code == 200
+                                    else None,
+                                }
+                            st.success("Case ready for human review.")
+                            st.session_state["guided_next_view"] = "Report"
+                            st.rerun()
+        except requests.RequestException:
+            show_connection_failure()
+    if case_id_input and get_case_store(case_id_input).get("report"):
+        st.success("Your report is ready.")
+        if st.button("Review report", key="guided_report"):
+            st.session_state["guided_next_view"] = "Report"
+            st.rerun()
+        if st.button("Make human decision", key="guided_decision"):
+            st.session_state["guided_next_view"] = "Human Decision"
+            st.rerun()
+
+elif current_view == "Case Intake":
     st.header("1. Case Creation")
     st.info(
         "First demo: load the synthetic seed, use the senior analyst token, create "
@@ -458,8 +556,7 @@ elif current_view == "Report":
     report = case_store.get("report")
     if not report:
         st.info(
-            "No report loaded for this case. "
-            "Click 'Fetch Report' to retrieve findings."
+            "No report loaded for this case. Click 'Fetch Report' to retrieve findings."
         )
     else:
         comp_status = str(report.get("evidence_completeness_status", ""))
@@ -531,9 +628,7 @@ elif current_view == "Report":
                 st.write(f"- Reason code: `{rc}`")
                 st.write(f"- Watchlist: `{wl}` (v`{wv}`)")
                 st.write(f"- Rule ID: `{screening.get('matching_rule_id')}`")
-                st.write(
-                    f"- Normalization: `{screening.get('normalization_version')}`"
-                )
+                st.write(f"- Normalization: `{screening.get('normalization_version')}`")
 
         # --- REASONING CHAIN LEGEND ---
         st.markdown(

@@ -24,6 +24,7 @@ def app() -> AppTest:
         str(Path(__file__).resolve().parents[1] / "ui/streamlit_app.py")
     )
     at.session_state["api_token_input"] = "synthetic-test-token"
+    at.session_state["view"] = "Case Intake"
     at.session_state["active_case_id"] = "synthetic-case"
     return at.run()
 
@@ -526,8 +527,7 @@ def test_no_candidate_match_has_no_success_styling() -> None:
         assert not at.success
         assert any("NO_CANDIDATE_MATCH" in item.value for item in at.markdown)
         assert any(
-            "No candidate does not mean clearance." in item.value
-            for item in at.caption
+            "No candidate does not mean clearance." in item.value for item in at.caption
         )
 
 
@@ -652,9 +652,7 @@ def test_multi_case_session_isolation() -> None:
         # 2. Switching to Case B does not display Case A's report
         at.text_input(key="active_case_id").set_value("case-b").run()
         assert not any("Case A Unique Summary" in m.value for m in at.markdown)
-        assert any(
-            "No report loaded for this case" in item.value for item in at.info
-        )
+        assert any("No report loaded for this case" in item.value for item in at.info)
 
         # 3. Case B can hold a different report
         click(at, "Fetch Report")
@@ -858,3 +856,38 @@ def test_status_display_map_covers_all_decision_statuses() -> None:
     for st_code in written_statuses:
         assert st_code in status_map and status_map[st_code].strip()
 
+
+@pytest.mark.offline_guard_unit
+def test_guided_demo_creates_investigates_and_opens_report() -> None:
+    from unittest.mock import Mock, patch
+
+    created = Mock(status_code=201)
+    created.json.return_value = {"case_id": "new-synthetic-case", "alert_id": "a"}
+    investigated = Mock(status_code=200)
+    investigated.json.return_value = {"status": "COMPLETE"}
+    identity = Mock(status_code=200)
+    identity.json.return_value = {"role": "senior_analyst"}
+    report = Mock(status_code=200)
+    report.json.return_value = {
+        "investigation_run_id": "run-1",
+        "evidence_completeness_status": "COMPLETE",
+    }
+    draft = Mock(status_code=200)
+    draft.json.return_value = {"status": "UNAVAILABLE", "reason": "TEST"}
+    with (
+        patch("requests.post", side_effect=[created, investigated]) as post,
+        patch("requests.get", side_effect=[identity, report, draft]) as get,
+    ):
+        at = AppTest.from_file(
+            str(Path(__file__).resolve().parents[1] / "ui/streamlit_app.py")
+        )
+        at.session_state["api_token_input"] = "synthetic-test-token"
+        at.run()
+        at.button(key="guided_start").click().run()
+        assert at.session_state["current_case_id"] == "new-synthetic-case"
+        assert at.session_state["view"] == "Report"
+        assert post.call_count == 2 and get.call_count == 3
+        assert "/cases/new-synthetic-case/investigate" in post.call_args_list[1].args[0]
+        assert (
+            at.session_state["cases_data"]["new-synthetic-case"]["report"] is not None
+        )
