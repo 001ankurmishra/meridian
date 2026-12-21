@@ -1,5 +1,6 @@
 # IBM preflight — REPORTED pending independent verification
 
+Resolved by [ADR-0012](../../decisions/0012-ibm-adapter-clarifications.md) on 2026-12-21. The following is the historical preflight.
 Stopped before scoring on feature/ext-eval-2 at d2f3b69.
 [ADR-0011](../../decisions/0011-external-transaction-evaluation.md)
 57f3151cd8e25b41a794b40cafae1a3115ba2e5f and [IBM instructions](IBM-HOW-TO.md)

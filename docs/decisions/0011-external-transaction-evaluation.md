@@ -54,3 +54,5 @@ in every draw. Below 30 positive or 30 negative clusters or fewer than 1900
 valid draws classify inconclusive. Otherwise per budget “adds ranking value”
 only for lower gain bound >0, else “no demonstrated value”. Cell verdict
 uses 5% primary, others descriptive. No tuning or cross-source inference.
+
+[IBM adapter clarifications (ADR-0012)](0012-ibm-adapter-clarifications.md)
