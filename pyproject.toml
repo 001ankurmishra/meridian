@@ -67,4 +67,5 @@ constraint-dependencies = [
     "urllib3>=2.8.0",
     "pillow>=13.0.0",
     "msgpack>=1.2.3",
+    "transformers>=5.25.0",
 ]
