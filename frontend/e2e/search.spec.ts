@@ -33,6 +33,7 @@ test("same name keeps separate customers and all their cases", async ({
   await dialog.getByRole("link", { name: "Open case " + ids[2] }).click();
   await expect(page).toHaveURL(origin + "/cases/" + ids[2] + "/investigation");
   await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByLabel("Login token")).toBeVisible();
   await login(page, "analyst");
   await input.fill(process.env.SEARCH_NAME!);
   await input.press("Enter");

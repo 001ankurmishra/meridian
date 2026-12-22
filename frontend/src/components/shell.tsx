@@ -153,6 +153,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<Identity | null>(),
     [error, setError] = useState("");
   const path = usePathname();
+  const channelRef = useRef<BroadcastChannel | null>(null);
   useEffect(() => {
     const expired = (event: Event) => {
       setError(
@@ -162,9 +163,11 @@ export function AppShell({ children }: { children: ReactNode }) {
       setUser(null);
     };
     const channel = new BroadcastChannel("meridian-auth");
+    channelRef.current = channel;
     channel.onmessage = () => window.location.reload();
     window.addEventListener("expired", expired);
     return () => {
+      channelRef.current = null;
       channel.close();
       window.removeEventListener("expired", expired);
     };
@@ -192,9 +195,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   function change(next: Identity | null) {
     setError("");
     setUser(next);
-    const c = new BroadcastChannel("meridian-auth");
-    c.postMessage("reset");
-    c.close();
+    channelRef.current?.postMessage("reset");
   }
   if (user === undefined)
     return (
