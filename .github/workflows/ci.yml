@@ -106,6 +106,24 @@ jobs:
       - name: Run Pytest
         run: uv run --frozen --no-sync pytest tests/
 
+      - name: Install Node for real FastAPI browser tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.24.0"
+
+      - name: Exercise the workspace against the disposable database
+        env:
+          LLM_PROVIDER: mock
+          LLM_API_KEY: ""
+          PYTHONPATH: src
+        run: |
+          cd frontend
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium
+          cd ..
+          uv run --frozen --no-sync python frontend/e2e/run.py
+
       - name: Run pip-audit (Dependency Scan)
         run: uv run --frozen --no-sync pip-audit
 

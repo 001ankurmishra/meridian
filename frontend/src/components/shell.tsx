@@ -158,8 +158,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     [error, setError] = useState("");
   const path = usePathname();
   useEffect(() => {
-    const expired = () => {
-      setError("Your session ended. Sign in again.");
+    const expired = (event: Event) => {
+      setError(
+        (event as CustomEvent<string>).detail ||
+          "Your session ended. Sign in again.",
+      );
       setUser(null);
     };
     const channel = new BroadcastChannel("meridian-auth");
@@ -178,7 +181,11 @@ export function AppShell({ children }: { children: ReactNode }) {
       })
       .catch((e) => {
         if (active) {
-          setError(e.status === 401 ? "" : e.message);
+          setError(
+            e.status === 401 && !e.message.includes("Request ID")
+              ? ""
+              : e.message,
+          );
           setUser(null);
         }
       });
@@ -217,6 +224,7 @@ function Stepper({ done, current }: { done: number[]; current: number }) {
       {steps.map((s, i) => (
         <span
           key={s}
+          aria-current={current === i ? "step" : undefined}
           className={done.includes(i) ? "done" : current === i ? "current" : ""}
         >
           <b
@@ -325,7 +333,7 @@ function WorkspaceShell({
     query = useSearchParams(),
     router = useRouter();
   const raw = params.caseId ?? query.get("caseId"),
-    id = z.uuid().safeParse(raw).data ?? "";
+    id = z.uuid().safeParse(raw).data?.toLowerCase() ?? "";
   const [cache, setCache] = useState<Record<string, CaseState>>({}),
     [rail, setRail] = useState(false),
     [message, setMessage] = useState(""),

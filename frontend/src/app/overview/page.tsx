@@ -65,6 +65,7 @@ function Guided() {
       window.history.replaceState(null, "", "/overview?caseId=" + key);
       setIndex(++step);
       const { status } = await investigate(key);
+      if (!active.current) return;
       update(
         { status, locked: status !== "FAILED" },
         eligible(status) ? 1 : undefined,
@@ -75,6 +76,7 @@ function Guided() {
       if (!active.current) return;
       setIndex(++step);
       const data = await report(key);
+      if (!active.current) return;
       update({ report: data }, 2, key);
       setIndex(++step);
     } catch (e) {
@@ -124,7 +126,16 @@ function Guided() {
           return (
             <li
               key={s}
-              className={i < index ? "done" : i === index ? "current" : ""}
+              aria-current={i === index ? "step" : undefined}
+              className={
+                i < index
+                  ? "done"
+                  : i === index
+                    ? error
+                      ? "failed"
+                      : "current"
+                    : ""
+              }
             >
               <b>{i < index ? <Check aria-label="Done" /> : <Icon />}</b>
               {s}

@@ -131,6 +131,7 @@ export async function gateway(req: NextRequest, parts: string[]) {
     });
     const id = response.headers.get("X-Request-ID");
     const data = await response.json().catch(() => null);
+    if (signal.aborted) return reply(504, { network: true }, id);
     if (!response.ok) {
       const detail = String(data?.detail ?? "");
       const already =

@@ -77,7 +77,7 @@ export default function ReportPage() {
               <br />
               Run ID · {r.investigation_run_id}
             </code>
-            <p>Confidence · {r.confidence_text}</p>
+            <p>{r.confidence_text}</p>
           </section>
           <div className="stats">
             <StatCard label="Evidence completeness">
@@ -87,7 +87,10 @@ export default function ReportPage() {
               {r.risk_level}
             </StatCard>
             <StatCard label="Watchlist screening">
-              {r.watchlist_screening.state}
+              {r.watchlist_screening.state
+                .replaceAll("_", " ")
+                .toLowerCase()
+                .replace(/^./, (s) => s.toUpperCase())}
             </StatCard>
             <StatCard label="Findings & evidence">
               {r.findings.length} findings · {r.evidence.length} evidence items

@@ -15,3 +15,58 @@ it("rejects arbitrary routes and methods", () => {
   ])
     expect(target(parts, "GET")).toBeNull();
 });
+import { afterEach, vi } from "vitest";
+import { NextRequest } from "next/server";
+import { gateway } from "../src/lib/gateway";
+import { randomBytes } from "node:crypto";
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+it("encrypts the cookie, limits methods, rejects tampering and expires", async () => {
+  const origin = "https://meridian.invalid";
+  vi.stubEnv("MERIDIAN_WEB_ORIGIN", origin);
+  vi.stubEnv("MERIDIAN_SESSION_KEY", randomBytes(32).toString("hex"));
+  vi.stubEnv("MERIDIAN_API_BASE_URL", "https://api.invalid");
+  const token = randomBytes(32).toString("base64url");
+  const remote = vi.fn(async () =>
+    Response.json({ user_id: crypto.randomUUID(), role: "analyst" }),
+  );
+  vi.stubGlobal("fetch", remote);
+  const timer = vi.spyOn(AbortSignal, "timeout");
+  const login = await gateway(
+    new NextRequest(origin + "/api/session", {
+      method: "POST",
+      headers: { origin, Authorization: "Bearer " + token },
+    }),
+    ["session"],
+  );
+  const cookie = login.headers.get("set-cookie")!;
+  for (const attr of ["Secure", "HttpOnly", "SameSite=strict", "Path=/api"])
+    expect(cookie.toLowerCase()).toContain(attr.toLowerCase());
+  expect(cookie.includes(token)).toBe(false);
+  expect((await login.text()).includes(token)).toBe(false);
+  const session = cookie.split(";")[0];
+  const request = (value: string, parts: string[], method = "GET") =>
+    gateway(
+      new NextRequest(origin + "/api/" + parts.join("/"), {
+        method,
+        headers: { origin, cookie: value },
+      }),
+      parts,
+    );
+  expect((await request(session + "x", ["me"])).status).toBe(401);
+  expect(remote).toHaveBeenCalledTimes(1);
+  expect((await request(session, ["me"])).status).toBe(200);
+  expect(timer).toHaveBeenLastCalledWith(60000);
+  await request(session, ["cases", crypto.randomUUID(), "investigate"], "POST");
+  expect(timer).toHaveBeenLastCalledWith(120000);
+  vi.useFakeTimers();
+  try {
+    vi.advanceTimersByTime(1801000);
+    expect((await request(session, ["me"])).status).toBe(401);
+  } finally {
+    vi.useRealTimers();
+  }
+});

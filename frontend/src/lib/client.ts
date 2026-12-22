@@ -45,7 +45,9 @@ export async function request<T>(
   const suffix = id ? " Request ID: " + id : "";
   if (!r.ok) {
     if (r.status === 401 && path !== "session")
-      window.dispatchEvent(new Event("expired"));
+      window.dispatchEvent(
+        new CustomEvent("expired", { detail: advice[401] + suffix }),
+      );
     const message =
       value?.network || r.status === 504
         ? timeout
