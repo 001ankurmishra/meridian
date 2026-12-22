@@ -33,7 +33,7 @@ docker compose -f docker-compose.test.yml up -d --wait db
   export APP_DATABASE_URL=postgresql+psycopg://meridian_app:meridian_app_pass@localhost:55432/meridian_test
   export LOADER_DATABASE_URL=postgresql+psycopg://meridian_loader:meridian_loader_pass@localhost:55432/meridian_test
   export LLM_PROVIDER=mock LLM_API_KEY='' PYTHONPATH="$PWD/src"
-  uv sync --frozen --group ui
+  uv sync --frozen
   uv run --frozen --no-sync pytest tests -q
   (cd frontend && npm ci && npm run lint && npm run typecheck && npm test && npm run build && npx playwright install chromium)
   uv run --frozen --no-sync python frontend/e2e/run.py
@@ -108,7 +108,7 @@ The original function names identify assertions, including their parameter varia
 | test_ui_smoke_startup | smoke.spec.ts — test_ui_smoke_startup |
 | test_ui_smoke_happy_path | roles.spec.ts — test_ui_smoke_happy_path |
 | test_ui_smoke_auth_boundary | smoke.spec.ts — test_ui_smoke_auth_boundary |
-| test_seed_integrity | test_streamlit_ui_smoke.py — test_seed_integrity (retain and move intact in Phase 4) |
+| test_seed_integrity | tests/test_seed_integrity.py — test_seed_integrity |
 
 ### Changed files through Phase 3
 
