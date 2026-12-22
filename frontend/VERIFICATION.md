@@ -1,10 +1,10 @@
 # Meridian browser review
 
-The baseline is 3f50e4f. Streamlit stays available for comparison until the browser review passes. No backend paths, schemas, roles, database migrations or agents changed.
+The baseline is 3f50e4f. The maintainer approved the browser review. Phase 4 removed Streamlit in 53b30b3. No backend paths, schemas, roles, database migrations or agents changed.
 
 ## Browser check
 
-Open http://127.0.0.1:3000/overview with an existing senior analyst token for the local synthetic seed. Use the Token value, never the Token ID. Keep credentials out of screenshots and logs. The preview uses a separate mock API process connected to the local demo database. Creating cases or confirming decisions writes to that database. The automated suite uses a separate disposable database.
+Open http://127.0.0.1:3000/overview with an existing senior analyst token for the local synthetic seed. Use the Token value, never the Token ID. Keep credentials out of screenshots and logs. The local workspace connects through Next.js to the demo API. Use mock mode for testing. Creating cases or confirming decisions writes to that database. The automated suite uses a separate disposable database.
 
 1. Start the Guided demo. Check each step and verify that the flow pauses before spending a draft request. Open the report directly or click Generate draft. Check that the latter opens the report with an offline mock label.
 2. Check the case/run IDs, KYC source label, confidence, findings, evidence, prototype table, screening text and limitations. Navigate to Audit Trail, fetch history and expand technical details.
@@ -12,16 +12,14 @@ Open http://127.0.0.1:3000/overview with an existing senior analyst token for th
 4. Create another case with a blank transaction ID. Verify the incomplete warning and result. Reopen the first UUID and check session isolation. Sign out.
 5. Compare the sidebar, rail and mobile drawer, labels, table scrolling and keyboard focus at 375, 768 and 1440 px.
 
-The original Streamlit service may still be configured for hosted drafting. Fetching its report can make a live call. Use the mock Next.js preview for this check.
-
 ## Reproduction
 
-From the repository root with the existing seeded demo stack running, launch an isolated mock preview. Use these commands only when the two named preview containers do not already exist. Use the same loopback host shown above because the server checks the exact Origin.
+Follow the [Docker setup](../README.md#local-docker-demonstration) for a new installation. For an existing seeded installation, launch the mock workspace from the repository root. Signing in again is required after rotating the session key.
 
 ```sh
-docker compose build frontend
-docker compose run --no-deps --detach --name meridian-preview-api -e LLM_PROVIDER=mock -e LLM_API_KEY= app
-docker compose run --no-deps --detach --service-ports --name meridian-preview-web -e MERIDIAN_SESSION_KEY="$(openssl rand -hex 32)" -e MERIDIAN_API_BASE_URL=http://meridian-preview-api:8000 frontend
+export MERIDIAN_SESSION_KEY="$(openssl rand -hex 32)"
+export LLM_PROVIDER=mock LLM_API_KEY=''
+docker compose up -d --wait --build app frontend
 ```
 
 For a fresh disposable test database, use Python 3.11 and Node 24.24.0. The three test URLs below match CI. The test guard checks loopback, the database name, roles and disposable marker. Use a subshell to avoid replacing your demo URLs. Run backend tests before the browser suite. The latter seeds if necessary, creates synthetic cases, uses temporary tokens, revokes them at teardown and leaves test data on the disposable volume. It uses ports 18100 and 13100. Browser test setup calls FastAPI from the test runner. The browser itself uses Next.js.
@@ -45,6 +43,16 @@ gitleaks git --redact .
 (cd frontend && npm audit)
 uv run --frozen --no-sync pip-audit
 ```
+
+## After browser approval
+
+With Streamlit removed, the guarded Python suite passed 1,183 tests with five warnings. The [standalone seed test](../tests/test_seed_integrity.py) preserves both idempotence and mismatch checks. The HTTP evaluation demo imports requests, so it remains a direct Python dependency.
+
+A fresh install passed ESLint, strict TypeScript, 43 Vitest tests, the production build, npm audit and 27 Chromium tests. The API browser runner used the mock provider. The Python audit still reports Transformers 5.17.0 (CVE-2026-145808). Pillow left the lockfile with the UI dependency group. See [current status](../docs/STATE.md).
+
+The final Compose app, frontend and database passed their health checks. The regular frontend returned HTTP 200 on Overview and Case Intake. A synthetic invalid bearer returned 401 with a request ID, a foreign Origin returned 403 and an unsupported proxy path returned 404. These checks used the mock app. The Python container had requests 2.34.2 and no Streamlit import or UI source. The frontend had no LLM or database credentials. The temporary preview containers were removed. Rebuilding used a BuildKit cache of locally available locked Python packages.
+
+Ruff, mypy (132 source files), the documentation checker (74 Markdown files) and staged Gitleaks passed. Browser automation used Chromium against a disposable database, separate from the Compose smoke checks. Hosted CI, live model calls, Firefox and Safari were outside this local run.
 
 ## Phase 3 evidence
 
@@ -110,50 +118,91 @@ The original function names identify assertions, including their parameter varia
 | test_ui_smoke_auth_boundary | smoke.spec.ts — test_ui_smoke_auth_boundary |
 | test_seed_integrity | tests/test_seed_integrity.py — test_seed_integrity |
 
-### Changed files through Phase 3
+## Final migration file inventory
 
-~~~text
-.dockerignore
-.env.example
-.github/workflows/ci.yml
-.gitignore
-docker-compose.yml
-frontend/.dockerignore
-frontend/Dockerfile
-frontend/e2e/assign.py
-frontend/e2e/helpers.ts
-frontend/e2e/responsive.spec.ts
-frontend/e2e/roles.spec.ts
-frontend/e2e/run.py
-frontend/e2e/security.spec.ts
-frontend/e2e/smoke.spec.ts
-frontend/eslint.config.mjs
-frontend/next.config.ts
-frontend/package-lock.json
-frontend/package.json
-frontend/playwright.config.ts
-frontend/src/app/api/[...parts]/route.ts
-frontend/src/app/cases/[caseId]/audit/page.tsx
-frontend/src/app/cases/[caseId]/decision/page.tsx
-frontend/src/app/cases/[caseId]/investigation/page.tsx
-frontend/src/app/cases/[caseId]/report/page.tsx
-frontend/src/app/cases/new/page.tsx
-frontend/src/app/globals.css
-frontend/src/app/layout.tsx
-frontend/src/app/overview/page.tsx
-frontend/src/app/page.tsx
-frontend/src/components/shell.tsx
-frontend/src/components/ui.tsx
-frontend/src/features/actions.ts
-frontend/src/features/draft.tsx
-frontend/src/features/evidence.tsx
-frontend/src/features/runs.tsx
-frontend/src/lib/client.ts
-frontend/src/lib/contracts.ts
-frontend/src/lib/gateway.ts
-frontend/tests/gateway.test.ts
-frontend/tests/parity.test.tsx
-frontend/tsconfig.json
-frontend/vitest.config.mts
-frontend/VERIFICATION.md
-~~~
+Compared with main at 3f50e4f. A means added, M means modified and D means deleted. This lists tracked project files, excluding ignored local builds, generated test artifacts and disposable data.
+
+```text
+M	.dockerignore
+M	.env.example
+M	.github/workflows/ci.yml
+M	.gitignore
+D	.streamlit/config.toml
+M	CLAUDE.md
+M	Dockerfile
+M	README.md
+M	docker-compose.yml
+M	docs/ARCHITECTURE.md
+M	docs/DECISIONS.md
+M	docs/DESIGN.md
+M	docs/FEATURES.md
+M	docs/ROADMAP.md
+M	docs/SECURITY.md
+M	docs/STATE.md
+M	docs/TESTING.md
+A	docs/decisions/0013-investigation-workspace.md
+M	docs/portfolio/claims-sheet.md
+M	docs/portfolio/screenshot-guide.md
+A	frontend/.dockerignore
+A	frontend/Dockerfile
+A	frontend/VERIFICATION.md
+A	frontend/e2e/assign.py
+A	frontend/e2e/helpers.ts
+A	frontend/e2e/responsive.spec.ts
+A	frontend/e2e/roles.spec.ts
+A	frontend/e2e/run.py
+A	frontend/e2e/security.spec.ts
+A	frontend/e2e/smoke.spec.ts
+A	frontend/eslint.config.mjs
+A	frontend/next.config.ts
+A	frontend/package-lock.json
+A	frontend/package.json
+A	frontend/playwright.config.ts
+A	frontend/src/app/api/[...parts]/route.ts
+A	frontend/src/app/cases/[caseId]/audit/page.tsx
+A	frontend/src/app/cases/[caseId]/decision/page.tsx
+A	frontend/src/app/cases/[caseId]/investigation/page.tsx
+A	frontend/src/app/cases/[caseId]/report/page.tsx
+A	frontend/src/app/cases/new/page.tsx
+A	frontend/src/app/globals.css
+A	frontend/src/app/layout.tsx
+A	frontend/src/app/overview/page.tsx
+A	frontend/src/app/page.tsx
+A	frontend/src/components/shell.tsx
+A	frontend/src/components/ui.tsx
+A	frontend/src/features/actions.ts
+A	frontend/src/features/draft.tsx
+A	frontend/src/features/evidence.tsx
+A	frontend/src/features/runs.tsx
+A	frontend/src/lib/client.ts
+A	frontend/src/lib/contracts.ts
+A	frontend/src/lib/gateway.ts
+A	frontend/tests/gateway.test.ts
+A	frontend/tests/parity.test.tsx
+A	frontend/tsconfig.json
+A	frontend/vitest.config.mts
+M	pyproject.toml
+A	tests/test_seed_integrity.py
+D	tests/test_streamlit_ui_smoke.py
+D	tests/test_ui_states.py
+D	ui/streamlit_app.py
+D	ui/theme.py
+M	uv.lock
+```
+
+## Claude project update
+
+Compared with the 2026-12-21 Claude project folder, replace the ten documents below. Keep all other existing files.
+
+- CLAUDE.md
+- README.md
+- docs/ARCHITECTURE.md
+- docs/DECISIONS.md
+- docs/DESIGN.md
+- docs/FEATURES.md
+- docs/ROADMAP.md
+- docs/SECURITY.md
+- docs/STATE.md
+- docs/TESTING.md
+
+Add [ADR-0013](../docs/decisions/0013-investigation-workspace.md) and this verification guide. Include the unchanged [ADR-0007](../docs/decisions/0007-authentication-model.md) if you want the original authentication decision available alongside the browser extension. Do not upload environment files, tokens or database contents.

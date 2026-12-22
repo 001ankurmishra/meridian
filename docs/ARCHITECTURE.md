@@ -18,7 +18,11 @@ Implemented modular-monolith layout below (§3 documents what is implemented vs.
 
 ## 2. High-Level Architecture
 
-The [Streamlit UI](../ui/streamlit_app.py) calls FastAPI over HTTP on the local Compose network. The [case routes](../src/meridian/api/cases.py) check identity and case access. PostgreSQL stores investigation state and evidence. Local policy retrieval uses full-text search and pgvector. The [report](../src/meridian/agents/report/report_assembly.py) is assembled from persisted records on demand.
+The [React workspace](../frontend/src/app) calls same-origin Next.js routes. The [gateway](../frontend/src/lib/gateway.ts) unwraps the encrypted session and calls FastAPI over the private Compose network. The frontend receives no database URL or LLM key. See [ADR-0013](decisions/0013-investigation-workspace.md).
+
+The gateway allows identity lookup, case creation, investigation, report retrieval, audit retrieval, draft generation and human decisions. Its browser-only login and logout routes do not change the backend API. The browser uses POST for explicit draft generation and the server maps it to FastAPI's existing GET. The [contract validators](../frontend/src/lib/contracts.ts) check the response shapes and the [actions](../frontend/src/features/actions.ts) bind them to the requested case and run.
+
+The [case routes](../src/meridian/api/cases.py) check identity and case access. PostgreSQL stores investigation state and evidence. Local policy retrieval uses full-text search and pgvector. The [report](../src/meridian/agents/report/report_assembly.py) is assembled from persisted records on demand.
 
 The [copilot route](../src/meridian/api/copilot.py) takes a read-only snapshot and returns a separate advisory draft. Only the hosted option makes an outbound HTTPS inference request. Its [local SQLite file](../src/meridian/copilot/quota.py) contains attempt identifiers, timestamps and token counts. It holds no investigation data. No draft changes a decision or report. See [audit scope](OBSERVABILITY_AND_AUDIT.md).
 
@@ -156,7 +160,7 @@ incomplete/completed cases is outside this fix.
    - If critical evidence missing (e.g. TransactionAgent returned UNKNOWN or was skipped) → status INCOMPLETE_INSUFFICIENT_EVIDENCE
    - Else → status COMPLETE
 8. ReportAgent synthesizes findings and renders the mandatory watchlist screening section; if no findings meet evidence bar → report states "insufficient evidence," not a fabricated conclusion.
-9. Human reviewers request the report in Streamlit. Only the decision route records a disposition.
+9. Human reviewers request the report in the Next.js workspace. Only the decision route records a disposition.
 ```
 
 This is intentionally simple for MVP (rule-based dispatch) rather than a free-form LLM planner, per `CLAUDE.md` §10 ("do not over-engineer the MVP"). LLM-assisted dynamic planning is a Phase 2+ candidate, to be justified via ADR before implementation.
@@ -179,7 +183,7 @@ Each choice below is evaluated against the brief's suggested stack, not accepted
 | Neo4j | **Deferred** | Only justified if graph complexity/scale outgrows PostgreSQL-adjacency + NetworkX — not true for MVP synthetic dataset sizes | No (Phase 2/3 candidate) | — |
 | scikit-learn / XGBoost | **Not used** (`scikit-learn` is a transitive dependency only in `uv.lock`; `XGBoost` is not installed or used) | No ML classifier is wired into runtime; composite scoring is gated on ADR-0005 G1 | No | — |
 | PyTorch | **Transitive dependency (CPU inference); GNN/deep-learning research deferred to Phase 4** | Pulled in transitively by `sentence-transformers` for local EXTERNAL `BAAI/bge-small-en-v1.5` embeddings; no GNN or deep-learning model is trained or used | Yes (transitive) | — |
-| React/Next.js | **Deferred** (Streamlit remains the UI through Phase 3) | Needed for the multi-panel investigation workspace UX (`docs/DESIGN.md`); a Streamlit MVP is an acceptable interim per brief, but the target UX (graph view, evidence panels, review controls) benefits from a real frontend framework | No (documented option, not a scheduled item) | Streamlit-only (rejected long-term — insufficiently flexible for the target UX) |
+| React, TypeScript and Next.js | **Adopted** | Accessible case-specific routes and a fixed server-side gateway | Yes | See [ADR-0013](decisions/0013-investigation-workspace.md) |
 | Docker | **Adopted** | Standard local-dev/deployment reproducibility | Yes | — |
 | OpenTelemetry | **Deferred** | Structured JSON logging and PostgreSQL append-only audit trail provide sufficient traceability for prototype scope; full OTel tracing is deferred | No (MVP/Phase 3 uses structured logging + DB audit trail) | — |
 | LLM Provider | **Opt-in** | ADR-0003 allows the Groq chat adapter for synthetic drafts | Offline mock by default | No automatic routing |

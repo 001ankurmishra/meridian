@@ -8,7 +8,9 @@ ENV PYTHONPATH=/app/src \
     UV_NO_SYNC=1 \
     PYTHONUNBUFFERED=1
 COPY uv.lock pyproject.toml .python-version ./
-RUN uv sync --frozen --no-dev --group maintenance --no-install-project
+# Reuse locked wheels across rebuilds without shipping a package cache.
+RUN --mount=type=cache,id=meridian-uv,target=/root/.cache/uv,sharing=locked \
+    uv sync --link-mode copy --frozen --no-dev --group maintenance --no-install-project
 COPY . .
 # Fetch exactly the verified model/tokenizer revision at build time, never at runtime.
 RUN python -c "from meridian.agents.policy.retrieval import embed_query; from meridian.agents.policy.chunking import tokenizer; assert len(embed_query('large_transaction')) == 384"
