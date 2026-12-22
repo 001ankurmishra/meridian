@@ -1,5 +1,9 @@
 # Observability, Logging & Audit — Project Meridian
 
+## Two-bank demo direction
+
+Attribute intake, mapping confirmation, job transitions, policy versions and report generation to the bank and responsible identity. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 Design requirements describe intended behavior. Treat unverified controls as PLANNED. See [current status](STATE.md) for implementation evidence.
 
 **Read every coding session?** Yes, for any change to agent execution, tool calls, or case-decision workflows.

@@ -1,5 +1,9 @@
 # Feature Specification — Project Meridian
 
+## Two-bank demo direction
+
+Deliver bank workspaces, reusable intake mappings, hybrid retrieval, asynchronous investigations and reports with visible evidence gaps. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 Feature requirements are PLANNED unless linked to implementation evidence. See [current status](STATE.md) for implementation evidence.
 
 **Read every coding session?** Yes, for the feature area being touched.
@@ -78,7 +82,7 @@ Append-only logging of every agent run, tool call, and human decision (`docs/DAT
 
 F11 deterministic sanctions and watchlist screening is implemented and wired (Tasks 23–24, ADR-0008).
 
-The data layer (`watchlist_entries` and `screening_results` tables), atomic version loader, read-only reader, exact normalized-name matcher (`exact_norm_name_v1`), synthetic corpus, `SanctionsAgent` dispatch, orchestrator two-stage persistence, audit-trail integration (`get_case_audit_trail`), and deterministic 7-state report rendering (`WatchlistScreeningSection`) are implemented. Streamlit displays the authoritative seven-state screening section and persisted screening result in the audit view. It distinguishes complete, incomplete and failed investigations, shows uncertainty, and bounds API connection/read timeouts. A timed-out mutation may still finish; the UI directs the reviewer to the audit trail before retrying. The authenticated human-decision workflow remains a prototype component.
+The data layer (`watchlist_entries` and `screening_results` tables), atomic version loader, read-only reader, exact normalized-name matcher (`exact_norm_name_v1`), synthetic corpus, `SanctionsAgent` dispatch, orchestrator two-stage persistence, audit-trail integration (`get_case_audit_trail`), and deterministic 7-state report rendering (`WatchlistScreeningSection`) are implemented. The Next.js workspace displays the authoritative seven-state screening section and persisted screening result in the audit view. It distinguishes complete, incomplete and failed investigations, shows uncertainty, and bounds upstream request duration. A timed-out mutation may still finish; the UI directs the reviewer to the audit trail before retrying. The authenticated human-decision workflow remains a prototype component.
 
 Candidate generation uses exact normalized-name matching via the existing normalization behavior and matching rule `exact_norm_name_v1`.
 

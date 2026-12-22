@@ -371,3 +371,95 @@ def test_api_safety_invariant_report_readonly(
 
     finally:
         _cleanup_case_data(superuser_engine, case_id, alert_id, analyst_id)
+
+
+def test_search_cases(client: TestClient, superuser_engine: Engine) -> None:
+    name = f"Shared {uuid.uuid4().hex}"
+    customers = [uuid.uuid4() for _ in range(3)]
+    analyst = _seed_analyst(superuser_engine)
+    other = _seed_analyst(superuser_engine)
+    senior = _seed_senior(superuser_engine)
+    cases = [uuid.uuid4() for _ in range(26)]
+    try:
+        with superuser_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO customers (customer_id,full_name,is_synthetic) "
+                    "VALUES (:id,:name,true)"
+                ),
+                [{"id": uid, "name": name} for uid in customers],
+            )
+            for i, cid in enumerate(cases):
+                aid = conn.scalar(
+                    text(
+                        "INSERT INTO alerts (alert_id,customer_id) VALUES "
+                        "(gen_random_uuid(),:customer) RETURNING alert_id"
+                    ),
+                    {"customer": customers[i % 2]},
+                )
+                conn.execute(
+                    text(
+                        "INSERT INTO cases (case_id,alert_id,"
+                        "status,assigned_analyst_id) "
+                        "VALUES (:id,:alert,'OPEN',:owner)"
+                    ),
+                    {
+                        "id": cid,
+                        "alert": aid,
+                        "owner": analyst if i == 0 else other if i == 1 else None,
+                    },
+                )
+        path = "/cases/search"
+        elevated = get_auth_headers(superuser_engine, senior)
+        limited = get_auth_headers(superuser_engine, analyst)
+        assert client.post(path, json={"query": name}).status_code == 401
+        for query in (" ", "x" * 201):
+            assert (
+                client.post(path, headers=elevated, json={"query": query}).status_code
+                == 422
+            )
+
+        def lookup(q: str, headers: dict[str, str], offset: int = 0) -> typing.Any:
+            result = client.post(
+                path, headers=headers, json={"query": q, "offset": offset}
+            )
+            assert result.status_code == 200, result.text
+            assert "no-store" in result.headers["cache-control"]
+            return result.json()
+
+        page = lookup(name.upper(), elevated)
+        assert page["next_offset"] == 25
+        last = lookup(name, elevated, page["next_offset"])
+        assert last["next_offset"] is None
+        rows = page["matches"] + last["matches"]
+        assert {r["case_id"] for r in rows} == set(map(str, cases))
+        assert {r["customer_id"] for r in rows} == set(map(str, customers[:2]))
+        assert not lookup(name[:-1] + "%", elevated)["matches"]
+        expected = [
+            {
+                "case_id": str(cases[0]),
+                "customer_id": str(customers[0]),
+                "customer_name": name,
+                "case_status": "OPEN",
+            }
+        ]
+        assert lookup(name[3:], limited) == {"matches": expected, "next_offset": None}
+        for i, case in enumerate(cases[:3]):
+            key = str(case)
+            for query in (key, key[:4] + "…" + key[-4:]):
+                assert lookup(query, limited)["matches"] == (expected if i == 0 else [])
+    finally:
+        with superuser_engine.begin() as conn:
+            conn.execute(
+                text("DELETE FROM cases WHERE case_id = ANY(:ids)"), {"ids": cases}
+            )
+            conn.execute(
+                text("DELETE FROM alerts WHERE customer_id = ANY(:ids)"),
+                {"ids": customers},
+            )
+            conn.execute(
+                text("DELETE FROM customers WHERE customer_id = ANY(:ids)"),
+                {"ids": customers},
+            )
+        for user in (analyst, other, senior):
+            _cleanup_case_data(superuser_engine, None, None, user)

@@ -1,5 +1,9 @@
 # CLAUDE.md — Project Meridian: Master AI Coding-Agent Instructions
 
+## Two-bank demo direction
+
+Start each new task from the consolidated two-bank demo plan and verify the current baseline in STATE.md. See the [project result and agreed scope](docs/RESULT.MD) and [prioritized tasks](docs/IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 **Status:** ACTIVE — this document governs all AI coding-agent behavior on this repository.
 **Applies to:** Any AI coding agent (Claude Code, or equivalent) making changes to this codebase.
 **Precedence:** This file is subordinate to no document except explicit instructions from the human maintainer given in the current session. Where this file conflicts with a `docs/` file, treat that as a documentation defect — stop and flag it (see §9).
@@ -250,3 +254,11 @@ This documentation system does not make hallucination or unsafe behavior *imposs
 ## 12. Document Map
 
 See `docs/DECISIONS.md` §"Documentation Inventory" for the core reading list and [documentation audit](docs/DOC_AUDIT.md) for the file inventory. At minimum, every session reads `CLAUDE.md` + the docs relevant to the area of change, per §1 above.
+
+## 13. Investigation workspace
+
+Read [the workspace ADR](docs/decisions/0013-investigation-workspace.md), [design](docs/DESIGN.md) and [verification guide](frontend/VERIFICATION.md) before changing the Next.js frontend. Keep the browser on same-origin routes and preserve the fixed [gateway](frontend/src/lib/gateway.ts). FastAPI owns authentication, authorization and state transitions. Keep the provider key in the Python app only.
+
+Use the URL for the active case. Preserve the exact label “Customer KYC rating (source data)”, screening caveats, evidence IDs and human confirmation. Drafts require an explicit click. Do not derive a score, clearance or decision from model output.
+
+Keep [handwritten contracts](frontend/src/lib/contracts.ts) aligned with real backend JSON. Run the frontend checks and the guarded [Chromium suite](frontend/e2e/run.py) using the disposable test database and mock provider. Never run a live model as part of routine tests. Preserve the [seed integrity test](tests/test_seed_integrity.py) and the HTTP evaluation demo's requests dependency.

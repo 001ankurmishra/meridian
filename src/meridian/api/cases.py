@@ -1,10 +1,11 @@
+import re
 import uuid
 from functools import lru_cache
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, ConfigDict
-from sqlalchemy import Engine
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import Engine, text
 
 from meridian.agents.report.report_assembly import (
     InsufficientEvidenceError,
@@ -79,6 +80,72 @@ class DecisionRequest(BaseModel):
 
     action: str
     reason: Optional[str] = None
+
+
+class CaseSearchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    query: str = Field(min_length=1, max_length=200)
+    offset: int = Field(default=0, ge=0, le=2147483647, strict=True)
+
+
+class CaseMatch(BaseModel):
+    customer_id: uuid.UUID
+    customer_name: str
+    case_id: uuid.UUID
+    case_status: str
+
+
+class CaseSearchResponse(BaseModel):
+    matches: list[CaseMatch]
+    next_offset: int | None
+
+
+@router.post("/search", response_model=CaseSearchResponse)
+def search_cases(
+    request: CaseSearchRequest,
+    response: Response,
+    engine: Engine = Depends(get_engine),
+    current_user: TokenInfo = Depends(get_current_user),
+) -> CaseSearchResponse:
+    """Read-only lookup. Keep search text out of URL and access logs."""
+    enforce_route_role(current_user, VIEW_REPORT_ROLES)
+    response.headers["Cache-Control"] = "private, no-store"
+    query = request.query
+    compact = re.fullmatch(r"([0-9a-f]{4})(?:…|\.\.\.)([0-9a-f]{4})", query, re.I)
+    params: dict[str, Any] = {"offset": request.offset}
+    if compact:
+        predicate = "CAST(cs.case_id AS text) LIKE :pattern"
+        params["pattern"] = "%".join(compact.groups()).lower()
+    else:
+        try:
+            params["id"] = uuid.UUID(query)
+            predicate = "cs.case_id = :id"
+        except ValueError:
+            predicate = "strpos(lower(c.full_name), lower(:name)) > 0"
+            params["name"] = query
+
+    # Apply enforce_case_visibility's assignment rule before paging.
+    if current_user.role == "analyst":
+        predicate += " AND cs.assigned_analyst_id = :analyst"
+        params["analyst"] = current_user.user_id
+    page_size = 25
+    params["limit"] = page_size + 1
+    statement = text(
+        "SELECT c.customer_id, c.full_name AS customer_name, "
+        "cs.case_id, cs.status AS case_status FROM cases cs "
+        "JOIN alerts a ON cs.alert_id = a.alert_id "
+        "JOIN customers c ON a.customer_id = c.customer_id "
+        "WHERE " + predicate +
+        " ORDER BY lower(c.full_name), c.customer_id, cs.case_id "
+        "LIMIT :limit OFFSET :offset"
+    )
+    with engine.connect() as conn:
+        rows = conn.execute(statement, params).mappings().all()
+    return CaseSearchResponse(
+        matches=[CaseMatch.model_validate(row) for row in rows[:page_size]],
+        next_offset=request.offset + page_size if len(rows) > page_size else None,
+    )
 
 
 @router.post("", response_model=CaseCreateResponse, status_code=status.HTTP_201_CREATED)

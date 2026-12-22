@@ -1,5 +1,9 @@
 # Testing Strategy — Project Meridian
 
+## Two-bank demo direction
+
+Exercise same-bank sharing and cross-bank denial across UI, API, jobs and exports. Cover duplicate alerts, unavailable data, model failure and worker restart. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 **Read every coding session?** Yes, for any code change (to determine what test coverage is required).
 
 ---
@@ -87,12 +91,12 @@ These fixtures serve triple duty: functional tests (§1), evaluation ground trut
 ## 4. Test Environment
 
 Use Python 3.11 (`.python-version`, matching CI and Docker). Install the locked
-environment with `uv sync --frozen --group ui`. Test subprocesses use
+environment with `uv sync --frozen`. Test subprocesses use
 `sys.executable` so they inherit the running interpreter and cannot re-sync or
 replace the environment. Do not run dependency synchronization concurrently with tests.
 
 - Database-touching tests run against a real (ephemeral/test) PostgreSQL instance with pgvector, not mocks — mocking the DB layer would hide the exact integrity issues this project cares most about.
-- LLM-dependent tests: **REQUIRES VERIFICATION/decision at implementation time** whether to use a real (rate-limited, cost-bounded) LLM call in CI, a recorded/replayed response fixture, or a combination (e.g., schema-shape tests use recorded fixtures; a small nightly job uses real calls). Document the chosen approach here once decided — do not leave this undocumented.
+- Use the offline mock and synthetic fixtures. CI must never call a live model.
 
 ### 4.1 Disposable Test Database Safety Boundary (Task T0)
 
@@ -180,7 +184,23 @@ To run unit tests without requiring Docker or database configuration:
 
 ---
 
+### 4.2 Frontend verification
+
+Run these commands from the repository root **before stopping the disposable database**. Use Node 24.24.0, the three test URLs above and the migrated disposable schema. Complete the Python suite first. Its teardown resets the database.
+
+```sh
+(cd frontend && npm ci && npm run lint && npm run typecheck && npm test && npm run build && npm audit)
+(cd frontend && npx playwright install chromium)
+PYTHONPATH=src LLM_PROVIDER=mock LLM_API_KEY='' uv run --frozen --no-sync python frontend/e2e/run.py
+```
+
+The [runner](../frontend/e2e/run.py) validates the disposable target, seeds it if needed and starts the built Next.js server and FastAPI on loopback. It issues short-lived synthetic credentials and revokes them during teardown. Only the test helper assigns synthetic cases. The browser uses the real gateway. The runner uses direct API calls for fixture setup and independent contract checks.
+
+[Component tests](../frontend/tests/parity.test.tsx) cover screening and draft branches. [Gateway tests](../frontend/tests/gateway.test.ts) check cookie encryption, expiry, deadlines and route restrictions. [Playwright](../frontend/e2e) covers roles, decisions, report and audit responses, failures, session isolation and layout. Test-only HTTP failures are injected separately. See the [original test mapping](../frontend/VERIFICATION.md) and [seed regression](../tests/test_seed_integrity.py).
+
 ## 5. CI Requirements
+
+The frontend job runs npm ci, ESLint, TypeScript, Vitest, a production build and npm audit. The Python test job installs Chromium and runs the real API browser suite after pytest. See [CI](../.github/workflows/ci.yml).
 
 - Lint, type-check, and unit tests run on every PR (Phase 0).
 - Database-integration tests run on every PR against an ephemeral test database (Phase 0/1).
@@ -218,7 +238,7 @@ reports, so they reach the actual audit insertion boundary.
 
 ## Draft verification
 
-The [test environment fixture](../tests/conftest.py) clears inherited LLM settings before each test. The suite uses [mock HTTP transport](../tests/test_hosted.py), an [authenticated route test](../tests/test_api_copilot_draft.py), [UI checks](../tests/test_ui_states.py) and [scoring tests](../tests/test_hosted_scores.py). It needs no provider key or external network once the local dependencies, database image and model are cached. The Python [documentation checker](../scripts/check_docs.py) verifies local links and inline path references. See [audit conventions](DOC_AUDIT.md).
+The [test environment fixture](../tests/conftest.py) clears inherited LLM settings before each test. The suite uses [mock HTTP transport](../tests/test_hosted.py), an [authenticated route test](../tests/test_api_copilot_draft.py), [UI checks](../frontend/tests/parity.test.tsx) and [scoring tests](../tests/test_hosted_scores.py). It needs no provider key or external network once the local dependencies, database image and model are cached. The Python [documentation checker](../scripts/check_docs.py) verifies local links and inline path references. See [audit conventions](DOC_AUDIT.md).
 
 The [frozen study](evaluation/hosted/PROTOCOL.md) is separate from pytest. Results are exclusive-create files. Do not delete or overwrite existing observations. The following records the invocation order for a fresh authorized study checkout at 4442f25. The live step reads a private local credential, requires confirmed free billing and waits for local quota before timing each request.
 

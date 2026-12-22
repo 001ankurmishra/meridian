@@ -1,5 +1,9 @@
 # Engineering & Coding Rules — Project Meridian
 
+## Two-bank demo direction
+
+Use the stable task IDs for scoped implementation sessions and record verification before marking a task complete. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 **Read every coding session?** Yes, always.
 
 ---

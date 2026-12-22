@@ -1,5 +1,9 @@
 # Data & Dataset Strategy — Project Meridian
 
+## Two-bank demo direction
+
+Use two synthetic bank datasets, CSV/XLSX uploads, JSON submissions and simulated retrieval APIs. Retain provenance and coverage through normalization. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 **Read every coding session?** Conditionally — yes for any change touching data ingestion, synthetic generation, or fixtures.
 
 ---

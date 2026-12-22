@@ -1,6 +1,10 @@
 # Implementation Roadmap — Project Meridian
 
-Dated milestones describe past snapshots. The 2026-11-07 LLM deferral was superseded by [ADR-0003](decisions/0003-llm-provider-abstraction.md) on 2026-12-21. Future phases are PLANNED. See [current status](STATE.md) for implementation evidence.
+## Two-bank demo direction
+
+Use T01 through T13 as the active forward roadmap. Dated phases below provide historical context. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
+The [workspace migration](decisions/0013-investigation-workspace.md) supersedes earlier React deferrals and the former automatic draft flow. Dated milestones describe past snapshots. The 2026-11-07 LLM deferral was superseded by [ADR-0003](decisions/0003-llm-provider-abstraction.md) on 2026-12-21. Future phases are PLANNED. See [current status](STATE.md) for implementation evidence.
 
 **Read every coding session?** Reference document — check the current phase before proposing new scope.
 
@@ -54,7 +58,7 @@ Scope (maps to Features F1–F10 in `docs/FEATURES.md`):
 - Policy RAG (PolicyAgent) over a small curated/synthetic policy corpus
 - Evidence collection and linking
 - Investigation report generation with evidence-sufficiency gating
-- Human approval UI (Streamlit acceptable per `docs/DESIGN.md` §8)
+- [Human review and confirmation](DESIGN.md#5-human-decision-controls)
 - Full audit trail (append-only)
 - Prototype-tier risk scoring, clearly labeled as such
 
@@ -74,7 +78,7 @@ Scope (Features F11–F14):
 - Stronger graph analytics (community detection, centrality)
 - Improved hybrid retrieval (reranking)
 - Risk scoring: documented methodology plus measured per-signal evaluation (PROTOTYPE); composite calibration gated on ADR-0005 G1.
-- React-based investigation workspace UI: DEFERRED.
+- The React investigation workspace shipped after the original deferral. See [ADR-0013](decisions/0013-investigation-workspace.md).
 
 **Exit criteria:** Each new agent documented per `docs/ARCHITECTURE.md` §4 pattern before merge; risk scoring methodology and evaluation numbers published in `docs/EVALUATION.md` (not just claimed); ADRs recorded for entity-resolution approach and any retrieval architecture change.
 

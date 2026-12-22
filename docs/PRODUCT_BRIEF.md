@@ -1,5 +1,9 @@
 # Product Brief — Project Meridian
 
+## Two-bank demo direction
+
+The first end-to-end demonstration serves two fictional banks through one hosted investigation workspace and optional integration API. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 Design requirements describe intended behavior. Treat unverified controls as PLANNED. See [current status](STATE.md) for implementation evidence.
 
 **Read every coding session?** Conditionally (product/feature work — yes; pure infra/refactor — optional)

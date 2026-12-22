@@ -1,5 +1,9 @@
 # Architecture Decision Records — Index & Process
 
+## Two-bank demo direction
+
+The target is a Meridian-hosted copilot with one investigator role, dedicated bank databases, bank-specific policies and employee-confirmed AI mapping. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 **Read every coding session?** Conditionally — yes when a change touches an area with an existing ADR, or when a change is itself architecturally significant.
 
 ---
@@ -57,6 +61,7 @@ What this makes easier, harder, or what it forecloses.
 | [ADR-0010](decisions/0010-external-sanctions-evaluation.md) | External sanctions evaluation protocol (OpenSanctions Pairs) | Accepted (Ankur, 2026-12-21) |
 | [ADR-0011](decisions/0011-external-transaction-evaluation.md) | External transaction evaluation | Accepted |
 | [ADR-0012](decisions/0012-ibm-adapter-clarifications.md) | IBM adapter | Accepted |
+| [ADR-0013](decisions/0013-investigation-workspace.md) | Next.js investigation workspace and browser sessions | Accepted for the synthetic prototype |
 
 Future ADRs (evidence model, orchestration-framework revisit, event-driven-architecture reconsideration) should be added under `docs/decisions/` and listed here as they are written, following `docs/ROADMAP.md` phase triggers.
 

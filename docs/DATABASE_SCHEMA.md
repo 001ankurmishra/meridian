@@ -1,5 +1,9 @@
 # Database / Data Model — Project Meridian
 
+## Two-bank demo direction
+
+Provision separate bank databases with a common migration history and a central membership directory. Store bank-scoped external IDs, mapping versions, evidence coverage, configuration versions and job state. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 **Read every coding session?** Yes, for any change touching data.
 
 **Status of this document:** Describes the implemented PostgreSQL schema through Alembic migration `c832e05a1201` (13 linear revisions). Keep this file in sync with migrations — divergence is a documentation defect (`CLAUDE.md` §9).

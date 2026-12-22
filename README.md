@@ -1,5 +1,9 @@
 # Meridian AML investigation copilot
 
+## Two-bank demo direction
+
+Start each new task from the consolidated two-bank demo plan and verify the current baseline in STATE.md. See the [project result and agreed scope](docs/RESULT.MD) and [prioritized tasks](docs/IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 Read [current status](docs/STATE.md) first.
 
 Meridian is a **synthetic-data prototype** for human AML investigators. It gathers
@@ -9,7 +13,7 @@ for authenticated human review. It does not make money-laundering determinations
 file regulatory reports, or freeze accounts.
 
 The modular monolith uses FastAPI, SQLAlchemy Core, PostgreSQL/pgvector, Alembic,
-Streamlit and a pinned local BGE embedding model. Structured financial analysis
+Next.js, React, TypeScript and a pinned local BGE embedding model. Structured financial analysis
 uses deterministic SQL/Python. RAG is limited to policy documents. There is no
 LLM-generated final decision or composite risk score.
 
@@ -21,7 +25,7 @@ Meridian strictly separates deterministic structured-data analysis from policy R
 flowchart TD
     subgraph UI ["Human Investigator Interface"]
         Investigator(["Human AML Investigator<br>(Senior Analyst / Analyst)"])
-        StreamlitUI["Streamlit Review Workspace<br>(Non-Authoritative Drafts & Evidence Panels)"]
+        Workspace["Next.js Investigation Workspace<br>(Non-Authoritative Drafts & Evidence Panels)"]
     end
 
     subgraph API ["FastAPI Modular Monolith"]
@@ -47,8 +51,9 @@ flowchart TD
         DB_Audit[("Audit & Investigation Records<br>Cases, Evidence, Audit Events")]
     end
 
-    Investigator -->|"Authenticate & Review"| StreamlitUI
-    StreamlitUI -->|"HTTP API (Bearer Token)"| AuthBoundary
+    Investigator -->|"Authenticate & Review"| Workspace
+    Workspace -->|"Same-origin routes"| Gateway["Next.js session gateway"]
+    Gateway -->|"Bearer token"| AuthBoundary
     AuthBoundary --> Orchestrator
 
     TxAgent -->|"Query Transactions"| DB_Relational
@@ -60,14 +65,14 @@ flowchart TD
     GraphAgent --> ReportAgent
     SanctionsAgent --> ReportAgent
     PolicyAgent --> ReportAgent
-    ReportAgent -.-> MockCopilot
+    AuthBoundary -.->|"Generate draft only"| MockCopilot
 
     ReportAgent -->|"Persist Evidence & Report"| DB_Audit
 
-    Investigator -->|"Submit Decision (APPROVE / REJECT)"| DecisionEngine
+    AuthBoundary -->|"Authorized human request"| DecisionEngine
     DecisionEngine -->|"Enforce Role/State Gate & Log Event"| DB_Audit
     AuditService -->|"Reconstruct Lineage"| DB_Audit
-    AuditService -->|"Return Audit Trail"| StreamlitUI
+    AuditService -->|"Return Audit Trail"| Gateway
 ```
 
 ## Portfolio & Evidence Navigation
@@ -86,31 +91,36 @@ flowchart TD
 
 The default `LLM_PROVIDER=mock` runs offline. On a confirmed free Groq organization without paid billing, set `LLM_PROVIDER=groq` and configure `LLM_API_KEY` privately in the ignored local environment file. Keep the [example](.env.example) free of secrets. Read [outbound data and limits](docs/SECURITY.md#hosted-draft-boundary) first.
 
-After initial setup, run `docker compose up -d --build app ui`. Select **Report → Fetch Report** and expand **Copilot Investigation Draft**. Fetching a report can consume a call even if the panel stays closed. Hosted output is labelled AI-generated and non-authoritative. Verify it against the report. Missing credentials, unsupported packages, quota exhaustion or invalid output leave the draft unavailable. Restore mock mode and recreate the app to disable hosted requests.
+To opt in, remove the mock overrides from your shell and recreate the app with your approved private provider configuration. **Fetch Report** retrieves the deterministic report. Only **Generate draft** can spend quota, including in the Guided demo. Hosted output is labelled AI-generated and non-authoritative. Check it against the report. Missing credentials, unsupported packages, quota exhaustion and invalid output can leave the draft unavailable. Restore mock mode and recreate the app to disable hosted requests.
 
 The only approved base URL is `https://api.groq.com/openai/v1`. The default model is openai/gpt-oss-20b. The second candidate uses only an explicit `LLM_MODEL=openai/gpt-oss-120b` change after primary failure. See [ADR-0003](docs/decisions/0003-llm-provider-abstraction.md) and the [evaluation protocol](docs/evaluation/hosted/PROTOCOL.md).
 
 ## Local Docker demonstration
 
-Requirements: Docker Compose, network access for the initial image/model download,
-and sufficient disk space for the locked Linux PyTorch dependencies. The image
+Use Docker Compose with BuildKit, network access for the initial image/model download,
+and sufficient disk space for the locked Linux PyTorch dependencies. The app image
 runs Python 3.11 as a non-root user, includes the pinned model/tokenizer, and uses
-offline embeddings at runtime. API/UI/database ports bind to loopback only.
+offline embeddings at runtime. API, frontend and database ports bind to loopback only. Docker reuses a build cache for locked Python wheels. The application image excludes the cache.
 
 ```bash
 test -f .env || cp .env.example .env
 # Set distinct local database passwords before first database startup.
-docker compose build app
+# Generate a fresh session key for this terminal. Keep it private.
+export MERIDIAN_SESSION_KEY="$(openssl rand -hex 32)"
+export LLM_PROVIDER=mock LLM_API_KEY=''
+docker compose build app frontend
 docker compose up -d --wait db
 docker compose run --rm maintenance
 docker compose run --rm maintenance python -m meridian.loader.main
-docker compose up -d --wait app ui
+docker compose up -d --wait app frontend
 curl http://127.0.0.1:8000/health
 ```
 
 API documentation: http://127.0.0.1:8000/docs
 
-Streamlit: http://127.0.0.1:8501
+[Open Meridian](http://127.0.0.1:3000/overview) using the configured origin. Keep the same frontend key when restarting to retain valid sessions. You can set MERIDIAN_SESSION_KEY privately in the ignored .env file instead of exporting it. A missing or malformed key returns HTTP 503 on workspace API requests. Never use a public environment variable for this key.
+
+For an existing seeded installation, skip the loader. Rebuild the app and frontend, then start them with the session key set. If an older installation still has the retired UI container, stop that container separately. Preserve database and quota volumes.
 
 `maintenance` runs migrations by default. Only that service receives privileged
 maintenance credentials; the API receives only the application-role URL, and the
@@ -119,7 +129,7 @@ transactions, graph data, four policy documents, ten chunks, a synthetic watchli
 and two development users. It refuses to clear source data after alerts exist;
 do not bypass that check to reseed a used database.
 
-Issue a short-lived token in your own terminal, then enter the `Token:` value in the UI sidebar. The `Token ID` is for revocation only:
+Issue a short-lived token in your own terminal, then enter the `Token:` value on the sign-in screen. The `Token ID` is for revocation only:
 
 ```bash
 docker compose run --rm maintenance python -m meridian.identity.cli issue dev.senior.analyst.1@meridian.local --ttl 1 --label local-demo
@@ -132,7 +142,9 @@ returned token ID:
 docker compose run --rm maintenance python -m meridian.identity.cli revoke TOKEN_ID
 ```
 
-After entering the token, use **Guided demo → Create case and investigate**. Review the report, then open **Human Decision**. The detailed screens remain available. The seeded values are:
+Use the header to open a full case UUID or search by compact ID (first four characters, an ellipsis or three dots, then the last four). Enter all or part of a customer name and press Enter for case-insensitive matches. Customers with the same name appear separately by customer ID. Choose **Show more cases** after 25 matches. Only customers with accessible cases appear.
+
+After entering the token, use **Guided demo → Create case and investigate**. Choose **Open report** or **Generate draft**. Review the findings and evidence, then open **Human Decision**. The confirmation dialog shows the case, action and reason. Sign out when finished. The [session design](docs/decisions/0013-investigation-workspace.md) explains the difference between sign-out and token revocation. The detailed screens remain available. The seeded values are:
 
 - Customer ID: `04544721-686b-5e18-b4ad-1599f66d6cb3` (synthetic Rahul Sharma).
 - Alert type: `large_transaction`.
@@ -175,7 +187,7 @@ all local demo data.
 ## Host development and verification
 
 ```bash
-uv sync --frozen --python 3.11 --group ui
+uv sync --frozen --python 3.11
 uv run --frozen --no-sync ruff check .
 uv run --frozen --no-sync mypy src/
 ```
@@ -193,6 +205,14 @@ uv run --frozen --no-sync pip-audit
 
 Offline tests require the pinned model to be cached on the host. The container
 model cache is separate. Never point test URLs at the demo database.
+
+Use Node 24.24.0 for the workspace. See the [verification guide](frontend/VERIFICATION.md) for the disposable database setup, mock-only browser tests and the migration test map.
+
+```bash
+(cd frontend && npm ci && npm run lint && npm run typecheck && npm test && npm run build && npm audit)
+(cd frontend && npx playwright install chromium)
+PYTHONPATH=src LLM_PROVIDER=mock LLM_API_KEY='' uv run --frozen --no-sync python frontend/e2e/run.py
+```
 
 ## Evaluation status
 

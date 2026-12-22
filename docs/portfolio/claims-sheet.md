@@ -14,7 +14,7 @@ This guide outlines defensible professional claims for resumes, LinkedIn profile
 These claims can be made with high confidence because they are directly verifiable in source code:
 
 * **Modular Monolith & AI Architecture:**
-  > *"Architected and implemented an evidence-backed AML investigation copilot prototype using FastAPI, SQLAlchemy Core, PostgreSQL 16 (pgvector), Alembic, and Streamlit."*
+  > *"Architected and implemented an evidence-backed AML investigation copilot prototype using FastAPI, SQLAlchemy Core, PostgreSQL 16 (pgvector), Alembic, and a Next.js investigation workspace built with React and TypeScript."*
 * **Deterministic Financial Traceability:**
   > *"Engineered deterministic financial analysis pipelines for transaction velocity, amount deviation, and in-memory graph traversal (NetworkX), enforcing that every investigation finding maps strictly to underlying structured evidence."*
 * **Controlled Hybrid RAG Retrieval:**
