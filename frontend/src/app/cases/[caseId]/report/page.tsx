@@ -3,6 +3,7 @@ import { useState } from "react";
 import { FileText } from "lucide-react";
 import { useCase } from "@/components/shell";
 import {
+  CaseId,
   PageHeader,
   StatCard,
   Alert,
@@ -72,11 +73,11 @@ export default function ReportPage() {
               <h2>{r.customer_name}</h2>
               <span className="badge">Synthetic</span>
             </div>
-            <code>
-              Case ID · {id}
+            <div>
+              Case ID · <CaseId id={id} />
               <br />
-              Run ID · {r.investigation_run_id}
-            </code>
+              Run ID · <code>{r.investigation_run_id}</code>
+            </div>
             <p>{r.confidence_text}</p>
           </section>
           <div className="stats">

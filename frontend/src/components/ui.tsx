@@ -6,6 +6,14 @@ import {
   Info,
 } from "lucide-react";
 import type { ReactNode } from "react";
+export function CaseId({ id }: { id: string }) {
+  return (
+    <code title={id}>
+      {id.slice(0, 4)}…{id.slice(-4)}
+    </code>
+  );
+}
+
 export function Alert({
   children,
   tone = "info",

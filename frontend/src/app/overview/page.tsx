@@ -15,7 +15,13 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useCase } from "@/components/shell";
-import { PageHeader, ErrorMessage, Loading, Alert } from "@/components/ui";
+import {
+  CaseId,
+  PageHeader,
+  ErrorMessage,
+  Loading,
+  Alert,
+} from "@/components/ui";
 import { request, identity } from "@/lib/client";
 import { eligible, seed } from "@/lib/contracts";
 import { create, investigate, report, generate } from "@/features/actions";
@@ -195,7 +201,7 @@ export default function Overview() {
           </h2>
           {id ? (
             <>
-              <code>{id}</code>
+              <CaseId id={id} />
               {state.report && (
                 <Alert tone="success">Your report is ready.</Alert>
               )}

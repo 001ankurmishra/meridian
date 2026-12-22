@@ -242,3 +242,31 @@ test("signing out clears case data before another role logs in", async ({
     0,
   );
 });
+
+test("compact case labels copy and open the full UUID", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], {
+    origin,
+  });
+  const id = await createCase(page, false, false);
+  const short = id.slice(0, 4) + "…" + id.slice(-4);
+  await login(page);
+  await page.goto("/overview?caseId=" + id);
+  const copy = page.getByLabel("Copy case ID");
+  await expect(copy).toHaveText(short);
+  await expect(
+    page.getByRole("main").getByText(short, { exact: true }),
+  ).toHaveAttribute("title", id);
+  await copy.click();
+  const full = await page.evaluate(() => navigator.clipboard.readText());
+  expect(full).toBe(id);
+  const field = page.getByLabel("Open case by ID");
+  await field.fill(short);
+  await field.press("Enter");
+  await expect(page.getByText(/Use the full ID/)).toBeVisible();
+  await field.fill(full);
+  await field.press("Enter");
+  await expect(page).toHaveURL(origin + "/cases/" + id + "/investigation");
+});

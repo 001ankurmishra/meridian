@@ -34,7 +34,7 @@ import {
   KeyRound,
 } from "lucide-react";
 import { request, identity, Identity } from "@/lib/client";
-import { ErrorMessage, Loading, Field, Alert } from "./ui";
+import { CaseId, ErrorMessage, Loading, Field, Alert } from "./ui";
 const nav = [
   ["Overview", "overview", LayoutDashboard],
   ["Case Intake", "new", FilePlus2],
@@ -411,9 +411,7 @@ function WorkspaceShell({
                   }
                 }}
               >
-                <code>
-                  {copied ? "Copied" : id.slice(0, 8) + "…" + id.slice(-4)}
-                </code>
+                {copied ? <code>Copied</code> : <CaseId id={id} />}
                 <Copy />
               </button>
             )}
@@ -424,7 +422,9 @@ function WorkspaceShell({
                   new FormData(e.currentTarget).get("case"),
                 ).trim();
                 if (!z.uuid().safeParse(value).success)
-                  return setMessage("Enter a valid Case ID (UUID).");
+                  return setMessage(
+                    "Enter a valid Case ID (UUID). Use the full ID copied from the case header.",
+                  );
                 setMessage("");
                 e.currentTarget.reset();
                 router.push("/cases/" + value.toLowerCase() + "/investigation");
@@ -433,7 +433,7 @@ function WorkspaceShell({
               <input
                 name="case"
                 aria-label="Open case by ID"
-                placeholder="Open case by ID"
+                placeholder="Open by full case ID"
                 required
               />
               <button className="bare" aria-label="Open case">

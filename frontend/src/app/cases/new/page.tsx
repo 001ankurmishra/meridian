@@ -9,7 +9,13 @@ import {
   ReceiptText,
   BellRing,
 } from "lucide-react";
-import { PageHeader, Field, Alert, ErrorMessage } from "@/components/ui";
+import {
+  CaseId,
+  PageHeader,
+  Field,
+  Alert,
+  ErrorMessage,
+} from "@/components/ui";
 import { useCase } from "@/components/shell";
 import { seed } from "@/lib/contracts";
 import { create } from "@/features/actions";
@@ -27,7 +33,9 @@ export default function Intake() {
         <Alert tone="success">Case created successfully!</Alert>
         <h2>Case ID registered</h2>
         <code>Alert ID · {state.receipt}</code>
-        <code>Case ID · {id}</code>
+        <span>
+          Case ID · <CaseId id={id} />
+        </span>
         <Link
           className="button primary"
           href={"/cases/" + id + "/investigation"}
