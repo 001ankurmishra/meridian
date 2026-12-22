@@ -5,8 +5,10 @@ it("rejects arbitrary routes and methods", () => {
   expect(target(["cases", id, "report"], "GET")).toBe(
     "/cases/" + id + "/report",
   );
+  expect(target(["cases", "search"], "POST")).toBe("/cases/search");
   for (const parts of [
     ["health"],
+    ["cases", "search"],
     ["cases"],
     ["cases", "..", "report"],
     ["cases", id, "decision"],

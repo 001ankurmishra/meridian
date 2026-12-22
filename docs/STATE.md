@@ -2,6 +2,8 @@
 
 ## IMPLEMENTED
 
+- [Case search](../frontend/src/components/case-search.tsx) groups results by customer ID and supports compact case IDs. The [API](../src/meridian/api/cases.py) filters assignments before pagination. See [duplicate name and permission tests](../tests/test_api_endpoints.py) and the [browser flow](../frontend/e2e/search.spec.ts).
+
 - The [Next.js workspace](../frontend/src/app) replaces Streamlit after approval of the browser review. The migration started from main at 3f50e4f, including Guided demo 26f73a4. Local commits 21154b0, 8435afb, 0a679f0 and 53b30b3 cover the foundation, screens, tests and removal.
 - The [session gateway](../frontend/src/lib/gateway.ts) forwards only allowed requests. FastAPI remains authoritative for roles, visibility and decisions. [ADR-0013](decisions/0013-investigation-workspace.md) covers the encrypted cookie, expiry and sign-out limits.
 - FastAPI assembles the [deterministic report](../src/meridian/agents/report/report_assembly.py). Only **Generate draft** requests a [supplementary draft](../src/meridian/api/copilot.py) in the workspace. The report remains available if generation fails.

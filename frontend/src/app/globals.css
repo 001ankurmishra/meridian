@@ -845,3 +845,22 @@ dd:last-child {
     grid-column: 1/-1;
   }
 }
+
+dialog.case-results {
+  width: min(640px, 94vw);
+  max-height: 82dvh;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.case-results h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+.case-results .search-row {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  flex-wrap: wrap;
+}
+.case-results .search-row .button {
+  margin-left: auto;
+}

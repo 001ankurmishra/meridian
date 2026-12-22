@@ -118,8 +118,8 @@ test("case isolation, failed retry, already investigated and generic 422", async
   );
   await page.getByRole("button", { name: "Investigate", exact: true }).click();
   await expect(page.getByText("Retry investigation")).toBeEnabled();
-  await page.getByLabel("Open case by ID").fill(second);
-  await page.getByLabel("Open case by ID").press("Enter");
+  await page.getByLabel("Search by case ID or customer name").fill(second);
+  await page.getByLabel("Search by case ID or customer name").press("Enter");
   await page.waitForURL("**/" + second + "/investigation");
   await expect(page.getByText("Retry investigation")).toHaveCount(0);
   const button = page.getByRole("button", { name: "Investigate", exact: true });
@@ -178,8 +178,10 @@ test("test_session_progress_reflects_only_performed_actions", async ({
     "Report Fetched",
     "Audit Viewed",
   ]);
-  await page.getByLabel("Open case by ID").fill(crypto.randomUUID());
-  await page.getByLabel("Open case by ID").press("Enter");
+  await page
+    .getByLabel("Search by case ID or customer name")
+    .fill(crypto.randomUUID());
+  await page.getByLabel("Search by case ID or customer name").press("Enter");
   await expect(page.locator(".steps .done")).toHaveCount(0);
 });
 test("test_investigate_disables_button_and_isolates_per_case", async ({
@@ -194,8 +196,10 @@ test("test_investigate_disables_button_and_isolates_per_case", async ({
     page.getByText("Investigation complete. Human review is required."),
   ).toBeVisible({ timeout: 120000 });
   await expect(button).toBeDisabled();
-  await page.getByLabel("Open case by ID").fill(crypto.randomUUID());
-  await page.getByLabel("Open case by ID").press("Enter");
+  await page
+    .getByLabel("Search by case ID or customer name")
+    .fill(crypto.randomUUID());
+  await page.getByLabel("Search by case ID or customer name").press("Enter");
   await expect(button).toBeEnabled();
 });
 for (const [endpoint, step] of [
@@ -262,10 +266,13 @@ test("compact case labels copy and open the full UUID", async ({
   await copy.click();
   const full = await page.evaluate(() => navigator.clipboard.readText());
   expect(full).toBe(id);
-  const field = page.getByLabel("Open case by ID");
+  const field = page.getByLabel("Search by case ID or customer name");
   await field.fill(short);
   await field.press("Enter");
-  await expect(page.getByText(/Use the full ID/)).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Open case " + id }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
   await field.fill(full);
   await field.press("Enter");
   await expect(page).toHaveURL(origin + "/cases/" + id + "/investigation");

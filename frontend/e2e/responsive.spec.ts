@@ -16,6 +16,19 @@ for (const width of [375, 768, 1440])
       await page.getByLabel("Toggle sidebar").press("Enter");
     }
     const id = await createCase(page);
+    const field = page.getByRole("searchbox");
+    await field.fill(id.slice(0, 4) + "..." + id.slice(-4));
+    await field.press("Enter");
+    const results = page.getByRole("dialog");
+    await expect(
+      results.getByRole("link", { name: "Open case " + id }),
+    ).toBeVisible();
+    expect(
+      await results.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await page.screenshot({ path: info.outputPath("search.png") });
+    await page.keyboard.press("Escape");
+    await expect(field).toBeFocused();
     for (const key of [
       "overview",
       "cases/new",

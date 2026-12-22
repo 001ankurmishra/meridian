@@ -12,6 +12,10 @@ const intake = z.strictObject({
   ]),
   transaction_id: uuid.optional(),
 });
+const search = z.strictObject({
+  query: z.string().trim().min(1).max(200),
+  offset: z.number().int().nonnegative().max(2147483647),
+});
 const decision = z.strictObject({
   action: z.enum(["APPROVE", "REJECT", "ESCALATE", "REQUEST_MORE_INFO"]),
   reason: z.string().optional(),
@@ -26,6 +30,13 @@ export function target(parts: string[], method: string) {
     if (root === "me" && method === "GET") return "/me";
     if (root === "cases" && method === "POST") return "/cases";
   }
+  if (
+    parts.length === 2 &&
+    root === "cases" &&
+    id === "search" &&
+    method === "POST"
+  )
+    return "/cases/search";
   if (root !== "cases" || !uuid.safeParse(id).success) return null;
   if (
     parts.length === 3 &&
@@ -107,10 +118,16 @@ export async function gateway(req: NextRequest, parts: string[]) {
   }
   if (typeof token !== "string" || !tokenPattern.test(token)) return reply(401);
   let body;
-  if (path === "/cases" || path.endsWith("/decision")) {
-    const result = (path === "/cases" ? intake : decision).safeParse(
-      await req.json().catch(() => null),
-    );
+  const schema =
+    path === "/cases"
+      ? intake
+      : path === "/cases/search"
+        ? search
+        : path.endsWith("/decision")
+          ? decision
+          : null;
+  if (schema) {
+    const result = schema.safeParse(await req.json().catch(() => null));
     if (!result.success) return reply(422);
     body = JSON.stringify(result.data);
   }

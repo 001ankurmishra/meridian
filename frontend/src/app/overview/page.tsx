@@ -183,7 +183,7 @@ export default function Overview() {
     <>
       <PageHeader
         title="Overview"
-        text="Start an investigation or return to a case by ID."
+        text="Start an investigation or find a case by ID or customer name."
       >
         {senior && (
           <Link className="button" href="/cases/new">
@@ -231,7 +231,7 @@ export default function Overview() {
               <FolderOpen />
               <h3>No case selected</h3>
               <p>
-                Enter a Case ID in the top bar
+                Search by case ID or customer name in the top bar
                 {senior ? " or create a new case in Case Intake" : ""}.
               </p>
             </div>

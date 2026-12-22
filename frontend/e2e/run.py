@@ -73,6 +73,17 @@ def main():
             runner[role] = token.plaintext_token
             if role == "analyst":
                 analyst = uid
+        # Two different customers sharing a name in the disposable database.
+        runner["SEARCH_NAME"] = f"Shared Name {uuid.uuid4().hex[:12]}"
+        with engine.begin() as conn:
+            for key in ("FIRST", "SECOND"):
+                customer = uuid.uuid4()
+                conn.execute(
+                    text("INSERT INTO customers (customer_id,full_name,is_synthetic) "
+                         "VALUES (:id,:name,true)"),
+                    {"id": customer, "name": runner["SEARCH_NAME"]},
+                )
+                runner[key + "_CUSTOMER"] = str(customer)
         runner["ANALYST_ID"] = str(analyst)
         runner["TEST_PYTHON"] = sys.executable
         for key in ("DATABASE_URL", "APP_DATABASE_URL", "LOADER_DATABASE_URL"):

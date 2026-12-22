@@ -7,12 +7,8 @@ import {
   useRef,
   ReactNode,
 } from "react";
-import {
-  useParams,
-  usePathname,
-  useSearchParams,
-  useRouter,
-} from "next/navigation";
+import { useParams, usePathname, useSearchParams } from "next/navigation";
+import { CaseSearch } from "./case-search";
 import Link from "next/link";
 import { z } from "zod";
 import {
@@ -330,8 +326,7 @@ function WorkspaceShell({
 }) {
   const page = usePathname().split("/").at(-1)!,
     params = useParams(),
-    query = useSearchParams(),
-    router = useRouter();
+    query = useSearchParams();
   const raw = params.caseId ?? query.get("caseId"),
     id = z.uuid().safeParse(raw).data?.toLowerCase() ?? "";
   const [cache, setCache] = useState<Record<string, CaseState>>({}),
@@ -415,31 +410,7 @@ function WorkspaceShell({
                 <Copy />
               </button>
             )}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const value = String(
-                  new FormData(e.currentTarget).get("case"),
-                ).trim();
-                if (!z.uuid().safeParse(value).success)
-                  return setMessage(
-                    "Enter a valid Case ID (UUID). Use the full ID copied from the case header.",
-                  );
-                setMessage("");
-                e.currentTarget.reset();
-                router.push("/cases/" + value.toLowerCase() + "/investigation");
-              }}
-            >
-              <input
-                name="case"
-                aria-label="Open case by ID"
-                placeholder="Open by full case ID"
-                required
-              />
-              <button className="bare" aria-label="Open case">
-                <ArrowRight />
-              </button>
-            </form>
+            <CaseSearch key={page + id} clearMessage={() => setMessage("")} />
           </div>
           <main className="stack">
             <div className="notice">

@@ -138,6 +138,8 @@ returned token ID:
 docker compose run --rm maintenance python -m meridian.identity.cli revoke TOKEN_ID
 ```
 
+Use the header to open a full case UUID or search by compact ID (first four characters, an ellipsis or three dots, then the last four). Enter all or part of a customer name and press Enter for case-insensitive matches. Customers with the same name appear separately by customer ID. Choose **Show more cases** after 25 matches. Only customers with accessible cases appear.
+
 After entering the token, use **Guided demo → Create case and investigate**. Choose **Open report** or **Generate draft**. Review the findings and evidence, then open **Human Decision**. The confirmation dialog shows the case, action and reason. Sign out when finished. The [session design](docs/decisions/0013-investigation-workspace.md) explains the difference between sign-out and token revocation. The detailed screens remain available. The seeded values are:
 
 - Customer ID: `04544721-686b-5e18-b4ad-1599f66d6cb3` (synthetic Rahul Sharma).

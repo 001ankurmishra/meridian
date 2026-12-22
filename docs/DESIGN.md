@@ -6,7 +6,7 @@ An authorized reviewer follows the evidence from an alert to a recorded decision
 
 Enter a bearer token on the sign-in screen. See [ADR-0013](decisions/0013-investigation-workspace.md) for cookie lifetime and sign-out limits. The sidebar shows Meridian, Financial Intelligence Platform, the role from GET /me and sign out. It switches between a 240 px sidebar and 64 px icon rail with titles. At narrower widths, a keyboard-accessible drawer replaces it.
 
-The header shows the current page and a short case UUID that copies the full value. Enter a UUID to open its investigation. The URL alone selects the case. Overview and intake receipts can carry a caseId query parameter. Case screens use /cases/{caseId} followed by /investigation, /report, /audit or /decision. No case-list endpoint exists. Do not show a portfolio total, queue, recent cases or inferred counts.
+The header shows the current page and a short case UUID that copies the full value. Enter a full UUID to open its investigation. Search by compact case ID or part of a customer name to review accessible matches grouped by customer ID. Each case shows its recorded status and opens its own investigation. The URL alone selects the case. Overview and intake receipts can carry a caseId query parameter. Case screens use /cases/{caseId} followed by /investigation, /report, /audit or /decision. Search requires a nonempty query. Do not show a portfolio total, queue, recent cases or inferred counts.
 
 ## 2. Workflow
 
@@ -81,4 +81,4 @@ See the [parity map and browser checks](../frontend/VERIFICATION.md). The [serve
 
 ## 8. Scope
 
-This workspace covers the six screens above. Assignment administration, graph visualization, aggregate scores, search, export, notifications and settings are outside the implemented scope.
+This workspace covers the six screens above. Assignment administration, graph visualization, aggregate scores, export, notifications and settings are outside the implemented scope.
