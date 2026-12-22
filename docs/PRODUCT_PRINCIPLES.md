@@ -1,5 +1,9 @@
 # Product & AI Principles — Project Meridian
 
+## Two-bank demo direction
+
+Help bank employees investigate available evidence, see limitations and retain authority over final decisions. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 **Read every coding session?** Yes, for any change touching agent behavior, report generation, or risk scoring.
 
 These five principles govern every product and engineering decision in Meridian. When a feature request or implementation choice conflicts with one of these, the principle wins — raise the conflict per `CLAUDE.md` §9 rather than silently overriding it.

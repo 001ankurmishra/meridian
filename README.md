@@ -1,5 +1,9 @@
 # Meridian AML investigation copilot
 
+## Two-bank demo direction
+
+Start each new task from the consolidated two-bank demo plan and verify the current baseline in STATE.md. See the [project result and agreed scope](docs/RESULT.MD) and [prioritized tasks](docs/IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 Read [current status](docs/STATE.md) first.
 
 Meridian is a **synthetic-data prototype** for human AML investigators. It gathers

@@ -1,5 +1,9 @@
 # Testing Strategy — Project Meridian
 
+## Two-bank demo direction
+
+Exercise same-bank sharing and cross-bank denial across UI, API, jobs and exports. Cover duplicate alerts, unavailable data, model failure and worker restart. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 **Read every coding session?** Yes, for any code change (to determine what test coverage is required).
 
 ---

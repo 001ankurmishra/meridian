@@ -1,5 +1,9 @@
 # CLAUDE.md — Project Meridian: Master AI Coding-Agent Instructions
 
+## Two-bank demo direction
+
+Start each new task from the consolidated two-bank demo plan and verify the current baseline in STATE.md. See the [project result and agreed scope](docs/RESULT.MD) and [prioritized tasks](docs/IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 **Status:** ACTIVE — this document governs all AI coding-agent behavior on this repository.
 **Applies to:** Any AI coding agent (Claude Code, or equivalent) making changes to this codebase.
 **Precedence:** This file is subordinate to no document except explicit instructions from the human maintainer given in the current session. Where this file conflicts with a `docs/` file, treat that as a documentation defect — stop and flag it (see §9).

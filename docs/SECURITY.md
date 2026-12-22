@@ -1,5 +1,9 @@
 # Security & AI Safety Requirements — Project Meridian
 
+## Two-bank demo direction
+
+Enforce bank membership on every data path. Scope integration credentials to their bank and preserve individual employee identity for audit. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 Design requirements describe intended behavior. Treat unverified controls as PLANNED. See [current status](STATE.md) for implementation evidence.
 
 **Read every coding session?** Yes, for any change touching auth, data access, agent tools, or external input.

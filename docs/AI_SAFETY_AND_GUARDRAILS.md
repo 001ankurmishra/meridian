@@ -1,5 +1,9 @@
 # AI Safety & Guardrails — Project Meridian
 
+## Two-bank demo direction
+
+Use AI for mapping suggestions and evidence-grounded narrative. Employee confirmation controls mapping reuse. Reports remain available when drafting fails. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 **Read every coding session?** Yes, for any change touching agent reasoning, report generation, or risk scoring.
 
 This document defines the behavioral constraints for every AI component in Meridian, and how they are enforced in code (not just prompt instructions).

@@ -1,5 +1,9 @@
 # Meridian investigation workspace
 
+## Two-bank demo direction
+
+Design the employee journey around sign-in, alert intake, confirmed mapping, background progress, notification and shared report review. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 An authorized reviewer follows the evidence from an alert to a recorded decision. The [Next.js workspace](../frontend/src/app) uses synthetic data only. Keep “Synthetic prototype. Findings and recommendations require authorized human review.” visible throughout the workspace.
 
 ## 1. Navigation and identity

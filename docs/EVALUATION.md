@@ -1,5 +1,9 @@
 # Evaluation Strategy — Project Meridian
 
+## Two-bank demo direction
+
+Evaluate the two-bank demo against isolation, evidence traceability, data coverage and reliable report delivery. Measure investigator review time during later bank evaluation. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 Protocols and results are scoped to their recorded revisions. See [current status](STATE.md) for implementation evidence.
 
 **Read every coding session?** Conditionally — yes for any change to risk scoring, retrieval, or agent logic.

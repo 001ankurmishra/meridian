@@ -1,5 +1,9 @@
 # Meridian status
 
+## Two-bank demo direction
+
+The two-bank design is approved as a planning target. Features below retain their documented implementation status. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 ## IMPLEMENTED
 
 - [Case search](../frontend/src/components/case-search.tsx) groups results by customer ID and supports compact case IDs. The [API](../src/meridian/api/cases.py) filters assignments before pagination. See [duplicate name and permission tests](../tests/test_api_endpoints.py) and the [browser flow](../frontend/e2e/search.spec.ts).

@@ -1,5 +1,9 @@
 # Documentation audit at c19b9a5
 
+## Two-bank demo direction
+
+Use RESULT.MD for the consolidated direction and IMPLEMENTATION_TASKS.md for the ordered delivery plan. Historical evidence keeps its original dates. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 Classifications refer to the starting revision except for the new status, audit and hosted protocol. Stale entries receive corrections or explicit historical scope. Correct records describe their own stage only. No historical measurement is recertified.
 
 The offline check covers local Markdown links, heading anchors and inline file paths. Prefix unbuilt references with PLANNED, external inputs with EXTERNAL and run products with GENERATED. Use plain text for removed files. Remote availability and fenced commands require separate review.

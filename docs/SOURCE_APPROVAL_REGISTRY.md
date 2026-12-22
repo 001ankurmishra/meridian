@@ -1,5 +1,9 @@
 # Policy Source-Approval Registry and Database Verifier (M1)
 
+## Two-bank demo direction
+
+Use synthetic sources and simulated connectors for the demo. Bank-supplied policies and connector records require provenance. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 **Status:** IMPLEMENTED (Local Milestone M1).  
 **Maintainer:** Ankur Mishra  
 **Architect:** Claude  

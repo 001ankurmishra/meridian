@@ -1,5 +1,9 @@
 # Feature Specification — Project Meridian
 
+## Two-bank demo direction
+
+Deliver bank workspaces, reusable intake mappings, hybrid retrieval, asynchronous investigations and reports with visible evidence gaps. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 Feature requirements are PLANNED unless linked to implementation evidence. See [current status](STATE.md) for implementation evidence.
 
 **Read every coding session?** Yes, for the feature area being touched.

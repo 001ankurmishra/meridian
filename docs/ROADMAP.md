@@ -1,5 +1,9 @@
 # Implementation Roadmap — Project Meridian
 
+## Two-bank demo direction
+
+Use T01 through T13 as the active forward roadmap. Dated phases below provide historical context. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 The [workspace migration](decisions/0013-investigation-workspace.md) supersedes earlier React deferrals and the former automatic draft flow. Dated milestones describe past snapshots. The 2026-11-07 LLM deferral was superseded by [ADR-0003](decisions/0003-llm-provider-abstraction.md) on 2026-12-21. Future phases are PLANNED. See [current status](STATE.md) for implementation evidence.
 
 **Read every coding session?** Reference document — check the current phase before proposing new scope.

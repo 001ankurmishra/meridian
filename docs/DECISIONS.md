@@ -1,5 +1,9 @@
 # Architecture Decision Records — Index & Process
 
+## Two-bank demo direction
+
+The target is a Meridian-hosted copilot with one investigator role, dedicated bank databases, bank-specific policies and employee-confirmed AI mapping. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 **Read every coding session?** Conditionally — yes when a change touches an area with an existing ADR, or when a change is itself architecturally significant.
 
 ---

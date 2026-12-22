@@ -1,5 +1,9 @@
 # System Architecture — Project Meridian
 
+## Two-bank demo direction
+
+Route each request and durable job through verified bank membership to its dedicated database. Share the FastAPI application and investigation code across banks. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+
 **Read every coding session?** Yes, for the relevant component(s).
 
 ---
