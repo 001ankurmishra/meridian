@@ -15,6 +15,7 @@ from meridian.api.imports import administrative_permission, employee
 from meridian.audit.audit_events import record_audit_event
 from meridian.configuration import CHECKS, Parameters, configuration
 from meridian.identity.banks import BankContext
+from meridian.identity.rate_limits import allowed
 from meridian.registry.hashing import compute_chunk_hash
 
 router = APIRouter(prefix="/settings")
@@ -122,6 +123,10 @@ def upload(
     data: PolicyUpload,
     context: BankContext = Depends(administrative_permission("manage_policies")),
 ) -> Any:
+    if not allowed("policy-upload", str(context.identity_id), 6):
+        raise HTTPException(
+            429, "Policy upload rate limit exceeded", headers={"Retry-After": "60"}
+        )
     from meridian.agents.policy.chunking import chunk_document
     from meridian.agents.policy.retrieval import embed_document_chunk
 

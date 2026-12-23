@@ -169,12 +169,38 @@ export async function gateway(req: NextRequest, parts: string[]) {
     return callbackRedirect(false);
 
   }
+  async function readBoundedBody(limit: number, allowEmpty = false): Promise<string | NextResponse> {
+    const reader = req.body?.getReader();
+    if (!reader) return allowEmpty ? "" : reply(422);
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > limit) {
+          await reader.cancel();
+          return reply(413, { detail: "Request exceeds the size limit." });
+        }
+        chunks.push(value);
+      }
+      return Buffer.concat(chunks).toString("utf8");
+    } catch {
+      return reply(422);
+    }
+  }
   const publicAuth = ["auth/providers", "auth/enroll", "auth/enroll/confirm", "auth/oidc/start"];
   if (publicAuth.includes(authPath)) {
     if ((authPath === "auth/providers" ? "GET" : "POST") !== req.method) return reply(404);
     try {
-      const response = await authCall("/" + authPath,
-        req.method === "GET" ? undefined : await req.json());
+      let authPayload: unknown = undefined;
+      if (req.method === "POST") {
+        const raw = await readBoundedBody(64 * 1024);
+        if (raw instanceof NextResponse) return raw;
+        try { authPayload = JSON.parse(raw); } catch { return reply(422); }
+      }
+      const response = await authCall("/" + authPath, authPayload);
       const data = await response.json().catch(() => null);
       if (!response.ok) return reply(response.status);
       const res = reply(response.status, data);
@@ -192,8 +218,12 @@ export async function gateway(req: NextRequest, parts: string[]) {
   if (login) {
     token = req.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
     if (!token) {
+      const raw = await readBoundedBody(64 * 1024);
+      if (raw instanceof NextResponse) return raw;
+      let creds: unknown;
+      try { creds = JSON.parse(raw); } catch { return reply(422); }
       try {
-        const response = await authCall("/auth/login", await req.json());
+        const response = await authCall("/auth/login", creds);
         if (!response.ok) return reply(response.status);
         token = (await response.json()).token;
       } catch { return reply(503); }
@@ -228,28 +258,22 @@ export async function gateway(req: NextRequest, parts: string[]) {
           ? decision
           : null;
   if ((path.startsWith("/imports/") || path.startsWith("/integrations/") || path.startsWith("/settings")) && req.method === "POST") {
-    const reader = req.body?.getReader();
-    if (!reader) return reply(422);
-    const chunks: Uint8Array[] = [];
-    let size = 0;
     const limit = path === "/imports/upload" ? 7 * 1024 * 1024 : path === "/settings/policies" ? 512 * 1024 : 64 * 1024;
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        size += value.byteLength;
-        if (size > limit) {
-          await reader.cancel();
-          return reply(413, { detail: "Upload exceeds the request size limit." });
-        }
-        chunks.push(value);
-      }
-      body = Buffer.concat(chunks).toString("utf8");
-    } catch { return reply(422); }
+    const raw = await readBoundedBody(limit);
+    if (raw instanceof NextResponse) return raw;
+    body = raw;
   } else if (schema) {
-    const result = schema.safeParse(await req.json().catch(() => null));
+    const raw = await readBoundedBody(64 * 1024);
+    if (raw instanceof NextResponse) return raw;
+    let parsed: unknown = null;
+    try { parsed = JSON.parse(raw); } catch { parsed = null; }
+    const result = schema.safeParse(parsed);
     if (!result.success) return reply(422);
     body = JSON.stringify(result.data);
+  } else if (req.method === "POST") {
+    const raw = await readBoundedBody(64 * 1024, true);
+    if (raw instanceof NextResponse) return raw;
+    body = raw || undefined;
   }
   const signal = AbortSignal.timeout(
     (path.endsWith("/investigate") || path.endsWith("/reinvestigate")) || path.startsWith("/imports/") ? 120000 : 60000,

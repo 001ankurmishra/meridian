@@ -772,6 +772,10 @@ def test_connection(
     data: ConnectionTest,
     context: BankContext = Depends(administrative_permission("manage_connectors")),
 ) -> Any:
+    if not allowed("connector-test", str(context.identity_id), 12):
+        raise HTTPException(
+            429, "Connector test rate limit exceeded", headers={"Retry-After": "60"}
+        )
     try:
         connector = load_connector(context)
         if connector is None:

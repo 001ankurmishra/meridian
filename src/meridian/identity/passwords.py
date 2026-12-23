@@ -12,12 +12,18 @@ from cryptography.fernet import Fernet
 from sqlalchemy import Connection, text
 
 from meridian.identity.banks import directory_engine
+from meridian.identity.rate_limits import allowed
+from meridian.identity.rate_limits import reset as reset_rate_bucket
 from meridian.identity.sessions import audit_identity, issue_session
 from meridian.identity.tokens import hash_token
 
 _PASSWORD_N = 2**15
 _PASSWORD_R = 8
 _PASSWORD_P = 3
+
+
+class LoginRateLimited(Exception):
+    """Raised when the per-email-hash attempt budget is exhausted."""
 
 
 def _derive(password: str, salt: bytes, parallelism: int = _PASSWORD_P) -> bytes:
@@ -170,6 +176,11 @@ def confirm_enrollment(invitation: str, code: str) -> bool:
 
 
 def login(email: str, password: str, code: str) -> str | None:
+    normalized = email.strip().lower()
+    email_digest = hashlib.sha256(normalized.encode()).hexdigest()
+    # Consume per-email budget BEFORE querying credentials or running scrypt.
+    if not allowed("login-email", normalized, 10, 60):
+        raise LoginRateLimited()
     with directory_engine().begin() as conn:
         row = (
             conn.execute(
@@ -179,11 +190,21 @@ def login(email: str, password: str, code: str) -> str | None:
                     "JOIN bank_memberships m USING (identity_id) WHERE m.email=:email "
                     "AND m.kind='employee' FOR UPDATE OF c"
                 ),
-                {"email": email.strip().lower()},
+                {"email": normalized},
             )
             .mappings()
             .one_or_none()
         )
+        now = datetime.now(timezone.utc)
+        if row is not None and row["locked_until"] and row["locked_until"] > now:
+            audit_identity(
+                conn,
+                row["identity_id"],
+                "LOGIN_LOCKED",
+                str(row["identity_id"]),
+                {"email_sha256": email_digest},
+            )
+            return None
         valid = password_matches(password, row["password_hash"] if row else None)
         if (
             row is None
@@ -191,9 +212,15 @@ def login(email: str, password: str, code: str) -> str | None:
             or not row["is_verified"]
             or not row["enrolled"]
         ):
-            return None
-        now = datetime.now(timezone.utc)
-        if row["locked_until"] and row["locked_until"] > now:
+            target_id = row["identity_id"] if row is not None else UUID(int=0)
+            actor = str(row["identity_id"]) if row is not None else "unknown"
+            audit_identity(
+                conn,
+                target_id,
+                "LOGIN_FAILED",
+                actor,
+                {"email_sha256": email_digest},
+            )
             return None
         failures = 0 if row["locked_until"] else row["failures"]
         counter = None
@@ -204,7 +231,15 @@ def login(email: str, password: str, code: str) -> str | None:
                 row["mfa_counter"],
             )
         if not valid or counter is None:
-            _failed(conn, row["identity_id"], failures + 1)
+            new_failures = failures + 1
+            _failed(conn, row["identity_id"], new_failures)
+            audit_identity(
+                conn,
+                row["identity_id"],
+                "LOGIN_LOCKED" if new_failures >= 5 else "LOGIN_FAILED",
+                str(row["identity_id"]),
+                {"email_sha256": email_digest},
+            )
             return None
         conn.execute(
             text(
@@ -221,4 +256,5 @@ def login(email: str, password: str, code: str) -> str | None:
                 ),
                 {"hash": password_hash(password), "id": row["identity_id"]},
             )
+        reset_rate_bucket(conn, "login-email", normalized)
         return issue_session(conn, row["identity_id"], "password_mfa")

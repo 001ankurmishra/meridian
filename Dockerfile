@@ -25,4 +25,4 @@ RUN useradd --create-home --uid 10001 meridian && chown -R meridian:meridian /op
 ENV HF_HUB_OFFLINE=1
 RUN install -d -o meridian -g meridian -m 700 /home/meridian/.meridian
 USER meridian
-CMD ["python", "-m", "uvicorn", "meridian.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["python", "-m", "uvicorn", "meridian.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]

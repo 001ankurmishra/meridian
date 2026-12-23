@@ -203,7 +203,7 @@ def initialize_directory(conn: Connection, role: str) -> None:
         f"GRANT SELECT ON bank_entitlements, bank_data_governance TO {quoted}"
     )
     conn.exec_driver_sql(
-        f"GRANT SELECT, INSERT, UPDATE (used) ON rate_buckets TO {quoted}"
+        f"GRANT SELECT, INSERT, UPDATE (used), DELETE ON rate_buckets TO {quoted}"
     )
     conn.exec_driver_sql(f"GRANT SELECT, INSERT ON integration_credentials TO {quoted}")
     conn.exec_driver_sql(

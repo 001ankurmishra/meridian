@@ -15,12 +15,19 @@ class IntegrationRequestLimit:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and bank_mode() and scope["path"] != "/health":
+        if (
+            scope["type"] == "http"
+            and bank_mode()
+            and scope["path"] not in ("/health", "/auth/logout")
+        ):
             client = scope.get("client")
             address = client[0] if client else "unknown"
             authentication = scope["path"].startswith("/auth/")
             category = "auth" if authentication else "http"
-            cap = 60 if authentication else 600
+            # Shared gateway NAT IP carries both banks' browser traffic; per-email
+            # (10/min), per-employee (240/min) and per-integration (120/min) caps
+            # enforce fine-grained limits. Logout is excluded so users can sign out.
+            cap = 600 if authentication else 3000
             if not await run_in_threadpool(allowed, category, address, cap):
                 await JSONResponse(
                     status_code=429,
@@ -28,17 +35,13 @@ class IntegrationRequestLimit:
                     headers={"Retry-After": "60"},
                 )(scope, receive, send)
                 return
-        if (
-            scope["type"] != "http"
-            or scope["method"] != "POST"
-            or not scope["path"].startswith(
-                ("/v1/", "/integrations/", "/settings", "/auth/")
-            )
-        ):
+        if scope["type"] != "http" or scope["method"] != "POST":
             await self.app(scope, receive, send)
             return
         limit = (
-            5 * 1024 * 1024
+            7 * 1024 * 1024
+            if scope["path"] == "/imports/upload"
+            else 5 * 1024 * 1024
             if scope["path"].startswith("/v1/")
             else 512 * 1024
             if scope["path"] == "/settings/policies"

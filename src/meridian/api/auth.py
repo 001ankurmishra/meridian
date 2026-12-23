@@ -53,7 +53,12 @@ def denied() -> HTTPException:
 @router.post("/login")
 def login(body: Login) -> dict[str, str]:
     enabled()
-    token = passwords.login(body.email, body.password, body.code)
+    try:
+        token = passwords.login(body.email, body.password, body.code)
+    except passwords.LoginRateLimited:
+        raise HTTPException(
+            429, "Too many sign-in attempts", headers={"Retry-After": "60"}
+        ) from None
     if not token:
         raise denied()
     return {"token": token}

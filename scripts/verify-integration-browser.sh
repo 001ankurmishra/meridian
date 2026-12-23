@@ -53,7 +53,7 @@ PY
 }
 trap cleanup EXIT
 MERIDIAN_DEMO_BANK_API_TOKEN="$MERIDIAN_TEST_A_TOKEN" .venv/bin/python -m meridian.demo.bank_api bank-a --port 8911 >"$work/bank.log" 2>&1 & bank_pid=$!
-.venv/bin/python -m uvicorn meridian.main:app --host 127.0.0.1 --port 8002 --no-access-log >"$work/api.log" 2>&1 & api_pid=$!
+.venv/bin/python -m uvicorn meridian.main:app --host 127.0.0.1 --port 8002 --no-access-log --no-proxy-headers >"$work/api.log" 2>&1 & api_pid=$!
 .venv/bin/python -m meridian.jobs.worker >"$work/worker.log" 2>&1 & worker_pid=$!
 mkdir -p frontend/.next/standalone/.next/static
 cp -R frontend/.next/static/. frontend/.next/standalone/.next/static/

@@ -43,3 +43,14 @@ def allowed(category: str, subject: str, limit: int, seconds: int = 60) -> bool:
     """Charge and commit independently of the request's subsequent outcome."""
     with directory_engine().begin() as conn:
         return consume(conn, category, subject, limit, seconds)
+
+
+def reset(conn: Connection, category: str, subject: str) -> None:
+    """Clear a subject's active window bucket (e.g. after successful sign-in)."""
+    digest = hashlib.sha256(subject.encode()).hexdigest()
+    conn.execute(
+        text(
+            "DELETE FROM rate_buckets WHERE category=:category AND subject_hash=:subject"
+        ),
+        {"category": category, "subject": digest},
+    )

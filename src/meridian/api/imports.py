@@ -169,6 +169,16 @@ async def upload(request: Request, context: BankContext = Depends(employee)) -> 
     batch_id = uuid4()
     digest = hashlib.sha256(raw).hexdigest()
     with context.engine().begin() as conn:
+        lock_intake(conn)
+        pending = conn.scalar(
+            text("SELECT count(*) FROM intake_batches WHERE completed_at IS NULL")
+        )
+        if pending is not None and pending >= 25:
+            raise HTTPException(
+                429,
+                "Bank staged upload limit exceeded",
+                headers={"Retry-After": "60"},
+            )
         conn.execute(
             text("""
             INSERT INTO intake_batches(batch_id,employee_id,source,format,
@@ -246,6 +256,10 @@ async def suggestions(
 def validate(
     batch_id: UUID, data: ValidateRequest, context: BankContext = Depends(employee)
 ) -> Any:
+    if not allowed("import-validate", str(context.identity_id), 12):
+        raise HTTPException(
+            429, "Import validation rate limit exceeded", headers={"Retry-After": "60"}
+        )
     name = data.template_name.strip()
     if not name:
         raise HTTPException(422, "Mapping name is required")
@@ -338,6 +352,12 @@ def save_template(
 def confirm(
     batch_id: UUID, data: ConfirmRequest, context: BankContext = Depends(employee)
 ) -> Any:
+    if not allowed("import-confirm", str(context.identity_id), 12):
+        raise HTTPException(
+            429,
+            "Import confirmation rate limit exceeded",
+            headers={"Retry-After": "60"},
+        )
     with context.engine().begin() as conn:
         lock_intake(conn)
         batch = stage(conn, batch_id, context, lock=True)
