@@ -60,7 +60,12 @@ def _cleanup_all(superuser_engine: Engine) -> None:
         conn.execute(text("DELETE FROM investigation_jobs"))
         conn.execute(text("DELETE FROM intake_occurrences"))
         conn.execute(text("DELETE FROM intake_batches"))
-        conn.execute(text("DELETE FROM intake_records"))
+        conn.execute(
+            text(
+                "TRUNCATE TABLE intake_occurrences, intake_correction_proposals, "
+                "intake_record_heads, intake_record_versions, intake_records"
+            )
+        )
         conn.execute(text("DELETE FROM graph_relationships"))
         conn.execute(text("DELETE FROM entities"))
         conn.execute(text("DELETE FROM cases"))

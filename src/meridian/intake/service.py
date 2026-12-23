@@ -64,6 +64,9 @@ def register_record(
     source: str,
     missing: list[str],
 ) -> None:
+    payload = canonical(record)
+    encoded = encode(payload)
+    digest = hashlib.sha256(encoded.encode()).hexdigest()
     conn.execute(
         text("""
         INSERT INTO intake_records(kind,external_id,internal_id,canonical,
@@ -75,10 +78,33 @@ def register_record(
             "kind": kind,
             "ref": record.external_id,
             "id": internal_id,
-            "canonical": encode(canonical(record)),
+            "canonical": encoded,
             "missing": encode(missing),
             "source": source,
         },
+    )
+    conn.execute(
+        text("""
+        INSERT INTO intake_record_versions(
+            kind,external_id,internal_id,version,canonical,
+            canonical_sha256,source,source_effective_at)
+        VALUES (:kind,:ref,:id,1,CAST(:canonical AS jsonb),:sha,:source,NULL)
+    """),
+        {
+            "kind": kind,
+            "ref": record.external_id,
+            "id": internal_id,
+            "canonical": encoded,
+            "sha": digest,
+            "source": source,
+        },
+    )
+    conn.execute(
+        text("""
+        INSERT INTO intake_record_heads(kind,external_id,internal_id,current_version)
+        VALUES (:kind,:ref,:id,1)
+    """),
+        {"kind": kind, "ref": record.external_id, "id": internal_id},
     )
 
 

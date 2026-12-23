@@ -303,7 +303,12 @@ def test_h09_expired_batches_over_24h_clear_rows_except_with_occurrences_and_fre
         app.dependency_overrides.clear()
         with superuser_engine.begin() as conn:
             conn.execute(text("DELETE FROM intake_occurrences WHERE batch_id=:id"), {"id": occ_batch})
-            conn.execute(text("DELETE FROM intake_records WHERE kind='customer' AND external_id=:ref"), {"ref": ext_id})
+            conn.execute(
+                text(
+                    "TRUNCATE TABLE intake_occurrences, intake_correction_proposals, "
+                    "intake_record_heads, intake_record_versions, intake_records"
+                )
+            )
         _cleanup_batches_and_users(superuser_engine, users)
 
 

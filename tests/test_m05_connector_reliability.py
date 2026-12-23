@@ -420,7 +420,12 @@ def test_m05_retrieve_for_case_marks_paginated_history_incomplete(
                 text("DELETE FROM intake_occurrences WHERE batch_id IN (SELECT batch_id FROM intake_batches WHERE source='connector:history')")
             )
             conn.execute(text("DELETE FROM intake_batches WHERE source='connector:history'"))
-            conn.execute(text("DELETE FROM intake_records WHERE external_id LIKE 'M05-%'"))
+            conn.execute(
+                text(
+                    "TRUNCATE TABLE intake_occurrences, intake_correction_proposals, "
+                    "intake_record_heads, intake_record_versions, intake_records"
+                )
+            )
             conn.execute(text("DELETE FROM transactions WHERE source IN ('m05', 'connector:history')"))
             conn.execute(text("DELETE FROM accounts WHERE customer_id = ANY(:cids)"), {"cids": [cust, other_cust]})
             conn.execute(text("DELETE FROM customers WHERE customer_id = ANY(:cids)"), {"cids": [cust, other_cust]})

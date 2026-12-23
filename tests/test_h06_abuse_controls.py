@@ -65,7 +65,12 @@ def _clean_bank(superuser_engine: Engine) -> None:
         clean_investigation_run_dependencies(conn)
         conn.execute(text("DELETE FROM intake_occurrences"))
         conn.execute(text("DELETE FROM intake_batches"))
-        conn.execute(text("DELETE FROM intake_records"))
+        conn.execute(
+            text(
+                "TRUNCATE TABLE intake_occurrences, intake_correction_proposals, "
+                "intake_record_heads, intake_record_versions, intake_records"
+            )
+        )
         conn.execute(text("DELETE FROM intake_templates"))
         conn.execute(text("DELETE FROM bank_connector"))
         conn.execute(text("DELETE FROM policy_management"))

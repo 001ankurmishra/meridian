@@ -181,9 +181,15 @@ def initialize_directory(conn: Connection, role: str) -> None:
         CREATE TABLE IF NOT EXISTS bank_entitlements (
             identity_id uuid NOT NULL REFERENCES bank_memberships(identity_id),
             entitlement text NOT NULL CHECK(entitlement IN ('manage_credentials',
-              'manage_connectors','manage_policies','manage_rules')),
+              'manage_connectors','manage_policies','manage_rules','approve_corrections')),
             PRIMARY KEY(identity_id,entitlement)
         );
+        ALTER TABLE bank_entitlements
+            DROP CONSTRAINT IF EXISTS bank_entitlements_entitlement_check;
+        ALTER TABLE bank_entitlements
+            ADD CONSTRAINT bank_entitlements_entitlement_check
+            CHECK(entitlement IN ('manage_credentials','manage_connectors',
+              'manage_policies','manage_rules','approve_corrections'));
         CREATE TABLE IF NOT EXISTS bank_data_governance (
             bank_id text PRIMARY KEY REFERENCES banks(bank_id),
             classification text NOT NULL CHECK(classification IN ('synthetic_demo','unclassified')),

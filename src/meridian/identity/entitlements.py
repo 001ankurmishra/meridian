@@ -8,13 +8,18 @@ from sqlalchemy import Connection, text
 from meridian.identity.banks import BankContext, directory_engine
 
 Entitlement = Literal[
-    "manage_credentials", "manage_connectors", "manage_policies", "manage_rules"
+    "manage_credentials",
+    "manage_connectors",
+    "manage_policies",
+    "manage_rules",
+    "approve_corrections",
 ]
 ENTITLEMENTS: Final[tuple[Entitlement, ...]] = (
     "manage_credentials",
     "manage_connectors",
     "manage_policies",
     "manage_rules",
+    "approve_corrections",
 )
 
 

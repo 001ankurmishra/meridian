@@ -50,6 +50,7 @@ def clean_investigation_run_dependencies(
             ),
             params,
         )
+        # investigation_frozen_snapshots is append-only; full cleanup truncates it.
         conn.execute(
             text("DELETE FROM investigation_runs WHERE investigation_run_id = :rid"),
             params,
@@ -66,4 +67,5 @@ def clean_investigation_run_dependencies(
         conn.execute(text("DELETE FROM agent_runs"))
         conn.execute(text("DELETE FROM investigation_coverage"))
         conn.execute(text("DELETE FROM investigation_report_context"))
+        conn.execute(text("TRUNCATE TABLE investigation_frozen_snapshots"))
         conn.execute(text("DELETE FROM investigation_runs"))
