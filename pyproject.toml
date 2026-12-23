@@ -39,6 +39,7 @@ dev = [
 [tool.ruff]
 line-length = 88
 target-version = "py311"
+extend-exclude = ["docs/verification/final-review"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I"]
