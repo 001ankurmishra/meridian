@@ -8,7 +8,7 @@ Baseline: [independent final review](FINAL_REVIEW.MD) and [recorded reproduction
 | H01 | P0 | VERIFIED | Unconfirmed mandatory evidence can appear complete. Slice 2 Phase B (`315e816`, `required_checks_for_alert(None)` fix in `37d768e`, `tests/test_h01_evidence_semantics.py`, full suite + all 5 two-bank specs). Non-bank `local_only_unattested` mode kept as documented limitation. |
 | H03 | P0 | IN_PROGRESS | Live source reads limit reproducibility. Slice 2 Phase B (`37d768e`) implemented snapshot v3, `job_id=None` bank-run capture, pinned policy citations, graph `as_of` bound, and shared `REPEATABLE READ READ ONLY` read connection. Stays `IN_PROGRESS` pending H02 (record versioning, `effective_time` vs `observation_time` split, replay over corrected records). |
 | H04 | P0 | In progress | Investigator can change consequential settings. Explicit scoped admin entitlements and negative tests. |
-| H05 | P0 | IN_PROGRESS | implemented, not independently verified. Machine credential lifetime unbounded. Expiration, rotation/revocation, audit and safe storage. |
+| H05 | P0 | IN_PROGRESS | Slice 3 Phase B implemented (targeted 5/5 passed; full verification pending). Expiring credentials (1–90d server-side), throttled `last_used_at`, optional `label`, bounded rotation overlap (0–60m, never extends expiry), creator deactivation warning, worker active/verified identity check. |
 | H06 | P0 | In progress | Resource abuse controls incomplete. Distributed authentication/request/queue/upload/AI limits and concurrent tests. |
 | H07 | P0 | In progress | Synthetic and hosted data boundary incomplete. Explicit classification/provider authorization; deterministic fallback. |
 | H08 | P0 | In progress | Shared service/secrets lifecycle gaps. Tenant credentials, secret protection/rotation, isolation and deployment validation. |
@@ -81,6 +81,16 @@ Bank-mode evidence completion now requires an outgoing subject relationship, a t
 
 - `demo/directory.py`, `api/integrations.py`, `identity/sessions.py`, frontend integrations. Finite expiry defaults to 30 days (1–90 allowed). Existing credentials are backfilled from original issue date. Authentication rejects expired credentials; rotation and revocation are transactional; token remains hashed in storage and returned only on issuance. Directory audit captures credential IDs, issuer, scopes, previous credential and expiry without storing clear tokens. Browser shows status/expiry and exposes new token only in the one-time issuance panel.
 - [API receipts](verification/v1.1-remediation/control-and-subject-results.jsonl) passed both banks for bounded lifetime validation, expiration using a verifier-owned credential, rotation, revocation and rejected old/expired/revoked keys. Ordinary Investigator denied issue/revoke. No real bank keys used. Real-bank credential distribution and key vault are outstanding H08 requirements.
+
+### H05 Slice 3 Phase B implementation (2026-12-23)
+
+- Additive idempotent directory updates in `src/meridian/demo/directory.py`: `integration_credentials.last_used_at` and `integration_credentials.label` plus `GRANT UPDATE (revoked_at, expires_at, last_used_at)`.
+- `src/meridian/api/integrations.py`: `issue()` enforces `1 <= lifetime_days <= 90` and `0 <= overlap_minutes <= 60` server-side; accepts optional `label` (max 120 chars); `rotate()` uses `RotateRequest` (`overlap_minutes` default `0`, max `60`) updating `expires_at = LEAST(expires_at, now() + overlap)` without extending old expiry, while `revoke()` immediately revokes overlapping tokens; `authenticate()` updates `last_used_at` throttled to >= 60s intervals.
+- `scripts/bank-identity.py`: `active_credentials_created_by()` lists active credentials created by a deactivated employee with a rotate/revoke warning (credentials keep working if creator is deactivated; deactivated integration identity tokens are rejected).
+- `src/meridian/jobs/worker.py`: fails queued/running jobs terminally with `AUTHORIZING_IDENTITY_INACTIVE` (plus notification) if submitting or `authorized_by` identity is inactive or unverified. Credential rotation/expiry alone does not abort accepted jobs.
+- `frontend/src/app/integrations/page.tsx`: Zod schema and display updated for optional `label` and `last_used_at`.
+- Targeted verification: `tests/test_h05_credentials.py` (5 failed before patch; **5 passed** after in 4.75s), Ruff clean, mypy clean (164 files). Full suite/browser/demo directory upgrade pending at end of slice.
+- Limitations: no mTLS/certificate or IP binding, no automated expiry alerting, no per-credential rate bucket (keyed by `identity_id`).
 
 ### H06 implementation and verification checkpoint
 

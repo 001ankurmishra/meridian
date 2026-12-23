@@ -18,6 +18,20 @@ from meridian.identity.entitlements import ENTITLEMENTS
 from meridian.identity.sessions import audit_identity
 from meridian.identity.tokens import hash_token
 
+
+def active_credentials_created_by(conn, identity_id):
+    return list(
+        conn.execute(
+            text("""
+            SELECT c.credential_id, m.email AS integration_identity, c.scopes, c.label, c.expires_at
+            FROM integration_credentials c JOIN bank_memberships m USING(identity_id)
+            WHERE c.created_by=:id AND c.revoked_at IS NULL AND c.expires_at > now()
+            ORDER BY c.expires_at ASC
+        """),
+            {"id": identity_id},
+        ).mappings()
+    )
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument(
     "action",
@@ -178,6 +192,18 @@ try:
                 ),
                 {"id": member.identity_id},
             )
+            creator_creds = active_credentials_created_by(conn, member.identity_id)
+            if creator_creds:
+                print(
+                    "Warning: active integration credentials created by this employee remain valid. "
+                    "Rotate or revoke them if required:"
+                )
+                for row in creator_creds:
+                    label_text = f" ({row['label']})" if row["label"] else ""
+                    print(
+                        f"  - {row['credential_id']} {row['integration_identity']}{label_text} "
+                        f"scopes={','.join(row['scopes'])} expires_at={row['expires_at'].isoformat()}"
+                    )
         identity = bank.id(email) if args.action == "approve" else member.identity_id
         actor = str(conn.scalar(text("SELECT session_user")))
         audit_identity(

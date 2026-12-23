@@ -47,6 +47,11 @@ class Strict(BaseModel):
 class CredentialRequest(Strict):
     scopes: set[Scope] = Field(min_length=1, max_length=3)
     lifetime_days: int = Field(default=30, ge=1, le=90)
+    label: str | None = Field(default=None, max_length=120)
+
+
+class RotateRequest(CredentialRequest):
+    overlap_minutes: int = Field(default=0, ge=0, le=60)
 
 
 class Batch(Strict):
@@ -109,7 +114,7 @@ def credential_view(
             for row in conn.execute(
                 text("""
             SELECT
-              c.credential_id,c.identity_id,c.created_by,c.scopes,c.created_at,c.revoked_at,c.expires_at
+              c.credential_id,c.identity_id,c.created_by,c.scopes,c.created_at,c.revoked_at,c.expires_at,c.last_used_at,c.label
             FROM integration_credentials c JOIN bank_memberships m USING(identity_id)
             WHERE m.bank_id=:bank AND (CAST(:identity AS uuid) IS NULL OR
               c.identity_id=CAST(:identity AS uuid))
@@ -134,10 +139,23 @@ def issue(
     scopes: set[Scope],
     old: UUID | None = None,
     lifetime_days: int = 30,
+    *,
+    label: str | None = None,
+    overlap_minutes: int = 0,
 ) -> dict[str, Any]:
+    if type(lifetime_days) is not int or not 1 <= lifetime_days <= 90:
+        raise ValueError("Credential lifetime must be between 1 and 90 days")
+    if type(overlap_minutes) is not int or not 0 <= overlap_minutes <= 60:
+        raise ValueError("Rotation overlap must be between 0 and 60 minutes")
+    clean_label = label.strip() if label is not None else None
+    if clean_label == "":
+        clean_label = None
+    if clean_label is not None and len(clean_label) > 120:
+        raise ValueError("Credential label must be at most 120 characters")
     token = "mrd_" + secrets.token_urlsafe(32)
     credential_id = uuid4()
     expires_at = datetime.now(timezone.utc) + timedelta(days=lifetime_days)
+    previous_expires_at: datetime | None = None
     with directory_engine().begin() as conn:
         eligible = conn.scalar(
             text("""
@@ -149,21 +167,33 @@ def issue(
         if not eligible:
             raise HTTPException(404, "Integration identity not found")
         if old is not None:
-            revoked = conn.scalar(
-                text("""
-                UPDATE integration_credentials SET revoked_at=now()
-                WHERE credential_id=:old AND identity_id=:id AND revoked_at IS NULL
-                RETURNING credential_id
-            """),
-                {"old": old, "id": identity_id},
-            )
-            if not revoked:
+            if overlap_minutes == 0:
+                old_row = conn.execute(
+                    text("""
+                    UPDATE integration_credentials SET revoked_at=now()
+                    WHERE credential_id=:old AND identity_id=:id AND revoked_at IS NULL
+                    RETURNING credential_id, expires_at
+                """),
+                    {"old": old, "id": identity_id},
+                ).one_or_none()
+            else:
+                old_row = conn.execute(
+                    text("""
+                    UPDATE integration_credentials
+                    SET expires_at=LEAST(expires_at, now() + (:overlap * interval '1 minute'))
+                    WHERE credential_id=:old AND identity_id=:id AND revoked_at IS NULL
+                    RETURNING credential_id, expires_at
+                """),
+                    {"old": old, "id": identity_id, "overlap": overlap_minutes},
+                ).one_or_none()
+            if old_row is None:
                 raise HTTPException(404, "Active credential not found")
+            previous_expires_at = old_row.expires_at
         conn.execute(
             text("""
             INSERT INTO
-              integration_credentials(credential_id,identity_id,created_by,token_hash,scopes,expires_at)
-            VALUES (:id,:identity,:employee,:digest,:scopes,:expires_at)
+              integration_credentials(credential_id,identity_id,created_by,token_hash,scopes,expires_at,label)
+            VALUES (:id,:identity,:employee,:digest,:scopes,:expires_at,:label)
         """),
             {
                 "id": credential_id,
@@ -172,6 +202,7 @@ def issue(
                 "digest": hashlib.sha256(token.encode()).digest(),
                 "scopes": sorted(scopes),
                 "expires_at": expires_at,
+                "label": clean_label,
             },
         )
         audit_identity(
@@ -184,6 +215,15 @@ def issue(
                 "previous_credential_id": old,
                 "scopes": sorted(scopes),
                 "expires_at": expires_at,
+                "label": clean_label,
+                **(
+                    {
+                        "overlap_minutes": overlap_minutes,
+                        "previous_expires_at": previous_expires_at,
+                    }
+                    if old is not None
+                    else {}
+                ),
             },
         )
     return {
@@ -191,6 +231,7 @@ def issue(
         "token": token,
         "scopes": sorted(scopes),
         "expires_at": expires_at,
+        "label": clean_label,
     }
 
 
@@ -200,17 +241,31 @@ def create_credential(
     data: CredentialRequest,
     context: BankContext = Depends(administrative_permission("manage_credentials")),
 ) -> Any:
-    return issue(context, identity_id, data.scopes, lifetime_days=data.lifetime_days)
+    return issue(
+        context,
+        identity_id,
+        data.scopes,
+        lifetime_days=data.lifetime_days,
+        label=data.label,
+    )
 
 
 @router.post("/{identity_id}/credentials/{credential_id}/rotate")
 def rotate(
     identity_id: UUID,
     credential_id: UUID,
-    data: CredentialRequest,
+    data: RotateRequest,
     context: BankContext = Depends(administrative_permission("manage_credentials")),
 ) -> Any:
-    return issue(context, identity_id, data.scopes, credential_id, data.lifetime_days)
+    return issue(
+        context,
+        identity_id,
+        data.scopes,
+        credential_id,
+        data.lifetime_days,
+        label=data.label,
+        overlap_minutes=data.overlap_minutes,
+    )
 
 
 @router.post("/{identity_id}/credentials/{credential_id}/revoke")
@@ -348,6 +403,15 @@ def authenticate(
     if not allowed("integration", str(row[3]), 120):
         raise HTTPException(
             429, "Integration request limit exceeded", headers={"Retry-After": "60"}
+        )
+    with directory_engine().begin() as conn:
+        conn.execute(
+            text("""
+            UPDATE integration_credentials SET last_used_at=now()
+            WHERE credential_id=:cid
+              AND (last_used_at IS NULL OR last_used_at < now() - interval '60 seconds')
+        """),
+            {"cid": row[6]},
         )
     return Integration(
         BankContext(

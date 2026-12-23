@@ -164,17 +164,35 @@ def work_once(bank: BankContext) -> bool:
             with directory_engine().connect() as directory:
                 identity = directory.execute(
                     text("""
-                    SELECT email,kind FROM bank_memberships WHERE identity_id=:identity
-                    AND bank_id=:bank AND kind=:kind
+                    SELECT m.email, m.kind, m.is_active, m.is_verified,
+                           a.is_active AS auth_active, a.is_verified AS auth_verified
+                    FROM bank_memberships m
+                    LEFT JOIN bank_memberships a
+                      ON a.identity_id = CAST(:auth_id AS uuid)
+                     AND a.bank_id = :bank
+                    WHERE m.identity_id = :identity
+                      AND m.bank_id = :bank AND m.kind = :kind
                 """),
                     {
                         "identity": job["identity_id"],
+                        "auth_id": job["authorized_by"],
                         "bank": bank.bank_id,
                         "kind": job["identity_kind"],
                     },
                 ).one_or_none()
             if identity is None:
                 terminal(control, job, "FAILED", failure="INVALID_BANK_IDENTITY")
+                control.commit()
+                return True
+            if (
+                not identity.is_active
+                or not identity.is_verified
+                or (
+                    job["authorized_by"] is not None
+                    and (not identity.auth_active or not identity.auth_verified)
+                )
+            ):
+                terminal(control, job, "FAILED", failure="AUTHORIZING_IDENTITY_INACTIVE")
                 control.commit()
                 return True
             context = BankContext(

@@ -191,6 +191,8 @@ def initialize_directory(conn: Connection, role: str) -> None:
         UPDATE integration_credentials SET expires_at=created_at+interval '30 days'
             WHERE expires_at IS NULL;
         ALTER TABLE integration_credentials ALTER COLUMN expires_at SET NOT NULL;
+        ALTER TABLE integration_credentials ADD COLUMN IF NOT EXISTS last_used_at timestamptz;
+        ALTER TABLE integration_credentials ADD COLUMN IF NOT EXISTS label text;
         ALTER TABLE identity_audit_events ADD COLUMN IF NOT EXISTS bank_id text;
         ALTER TABLE identity_audit_events ADD COLUMN IF NOT EXISTS details jsonb NOT NULL DEFAULT '{}';
         UPDATE identity_audit_events e SET bank_id=m.bank_id FROM bank_memberships m
@@ -205,7 +207,8 @@ def initialize_directory(conn: Connection, role: str) -> None:
     )
     conn.exec_driver_sql(f"GRANT SELECT, INSERT ON integration_credentials TO {quoted}")
     conn.exec_driver_sql(
-        f"GRANT UPDATE (revoked_at) ON integration_credentials TO {quoted}"
+        f"GRANT UPDATE (revoked_at, expires_at, last_used_at) "
+        f"ON integration_credentials TO {quoted}"
     )
     conn.exec_driver_sql(
         f"GRANT SELECT ON banks, bank_memberships, identity_sessions, "
