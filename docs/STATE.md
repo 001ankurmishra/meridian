@@ -141,4 +141,4 @@ Use the [two-bank setup and verified employee accounts](TWO_BANK_DEMO.md#t04--si
 
 ## V1.1 remediation checkpoint
 
-C01 recipient attribution correction and H05 credential lifecycle have passed the current synthetic acceptance probes. Both marked bank databases are at `b709c1202217`. Additional P0 controls are implemented and awaiting remaining targeted acceptance. The [V1.1 remediation tracker](V1_1_REMEDIATION.md) is the current source for finding-specific status, changed files, migration and verification results. V1 historical checkpoints above remain preserved.
+C01 recipient attribution, decision gating, and issue-column immutability (`b709c1202218`) are VERIFIED on both marked synthetic bank databases and the disposable test suite (1,270 passing tests, 5 warnings). H05 credential lifecycle is IN_PROGRESS (implemented, not independently verified). Additional P0 controls remain in progress awaiting targeted acceptance. The [V1.1 remediation tracker](V1_1_REMEDIATION.md) is the current source for finding-specific status, changed files, migration and verification results. V1 historical checkpoints above remain preserved.

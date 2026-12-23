@@ -1,0 +1,130 @@
+{
+  "alder": {
+    "newRecipient": {
+      "caseId": "3bb25310-969c-4f81-85c6-ee585dd454cf",
+      "reference": "V11-SLICE1-C01-ALDER-2058f8a0-49b8-4900-a7af-49b530f3fec7",
+      "jobStatus": "COMPLETED_WITH_MISSING_DATA",
+      "runId": "939522ce-4d4e-46f2-b43d-01c0513f27c9",
+      "customer": "Alder Synthetic Supplier",
+      "status": "INCOMPLETE_INSUFFICIENT_EVIDENCE",
+      "subjectDirection": "incoming",
+      "history": null,
+      "checkOutcomes": {
+        "graph analysis": "insufficient or unavailable",
+        "beneficiary age": "insufficient or unavailable",
+        "amount deviation": "insufficient or unavailable",
+        "policy retrieval": "performed",
+        "watchlist screening": "insufficient or unavailable",
+        "transaction velocity": "insufficient or unavailable"
+      },
+      "limitations": [
+        "Incoming transaction for the alert subject; outgoing-only amount, velocity, beneficiary and graph checks are unavailable.",
+        "Required check unavailable or disabled: amount deviation",
+        "Required check unavailable or disabled: transaction velocity"
+      ],
+      "senderHistoryEvents": [],
+      "riskSignalCount": 0,
+      "findingCount": 1,
+      "findings": [
+        {
+          "observed_fact": "Policy reference: retrieval for alert type 'large_transaction' returned 1 passage(s): Alder Harbor large transfer review (version 1, chunk 0, synthetic).",
+          "derived_signal": "Passages were ranked by combined lexical and vector retrieval; fusion scores range from 0.0328 to 0.0328."
+        }
+      ],
+      "recommendationCount": 0,
+      "unresolvedFindingReferences": [],
+      "contextTransactions": [
+        {
+          "transaction_id": "14444957-5d31-59b4-8f6d-82c3e3cd0fb4",
+          "amount": "18000.00",
+          "currency": "USD",
+          "source_account_id": "d1d856ae-4b27-50c3-b885-9d60ea8db0a7",
+          "destination_account_id": "10ed1148-cfb4-5ea5-95b9-d0f3d65368f5"
+        }
+      ],
+      "narrativeStatus": "ABSTAIN"
+    },
+    "priorCase": {
+      "caseId": "d89811c2-e871-4713-838c-e7d26a4b2381",
+      "runId": "1f66524d-df6d-4104-9a63-1114ac2ced9b",
+      "status": "INCOMPLETE_INSUFFICIENT_EVIDENCE",
+      "subjectIntegrityIssue": {
+        "code": "LEGACY_SUBJECT_INTEGRITY",
+        "warning": "Historical report may attribute another customer’s outgoing activity to the alert subject. Retain for audit only; rerun the investigation before relying on it.",
+        "identified_at": "2026-12-22T20:29:21.655415+00:00",
+        "transaction_id": "14444957-5d31-59b4-8f6d-82c3e3cd0fb4",
+        "original_status": "COMPLETE",
+        "alert_customer_id": "bd107a4e-b5b1-5c54-beb2-59f685abf383"
+      },
+      "evidenceIntegrityIssue": null,
+      "summary": "Historical report may attribute another customer’s outgoing activity to the alert subject. Retain for audit only; rerun the investigation before relying on it. Deterministic report assembled from 4 findings and 3 recommendations.",
+      "confidenceText": "Historical report may attribute another customer’s outgoing activity to the alert subject. Retain for audit only; rerun the investigation before relying on it.",
+      "findingCount": 4,
+      "decisionAttempted": false
+    }
+  },
+  "birch": {
+    "newRecipient": {
+      "caseId": "0d8249da-28a0-4201-9f74-89a17a37cb89",
+      "reference": "V11-SLICE1-C01-BIRCH-74179524-b1f8-4b0f-b46d-ccb5f365ce87",
+      "jobStatus": "COMPLETED_WITH_MISSING_DATA",
+      "runId": "98504f26-d37a-4b34-a378-7dd67a3633e7",
+      "customer": "Birch Synthetic Contractor",
+      "status": "INCOMPLETE_INSUFFICIENT_EVIDENCE",
+      "subjectDirection": "incoming",
+      "history": null,
+      "checkOutcomes": {
+        "graph analysis": "insufficient or unavailable",
+        "beneficiary age": "insufficient or unavailable",
+        "amount deviation": "insufficient or unavailable",
+        "policy retrieval": "performed",
+        "watchlist screening": "insufficient or unavailable",
+        "transaction velocity": "insufficient or unavailable"
+      },
+      "limitations": [
+        "Incoming transaction for the alert subject; outgoing-only amount, velocity, beneficiary and graph checks are unavailable.",
+        "Required check unavailable or disabled: amount deviation",
+        "Required check unavailable or disabled: transaction velocity"
+      ],
+      "senderHistoryEvents": [],
+      "riskSignalCount": 0,
+      "findingCount": 1,
+      "findings": [
+        {
+          "observed_fact": "Policy reference: retrieval for alert type 'large_transaction' returned 1 passage(s): Birch Valley large transfer review (version 1, chunk 0, synthetic).",
+          "derived_signal": "Passages were ranked by combined lexical and vector retrieval; fusion scores range from 0.0328 to 0.0328."
+        }
+      ],
+      "recommendationCount": 0,
+      "unresolvedFindingReferences": [],
+      "contextTransactions": [
+        {
+          "transaction_id": "f85f85f9-af00-5c1a-ab2d-f4353fb3d789",
+          "amount": "67000.00",
+          "currency": "EUR",
+          "source_account_id": "7811c688-4778-5670-ab7a-01dbf1ca04ca",
+          "destination_account_id": "a58f2b90-0ef0-5e04-8aff-d6699bcdb7d3"
+        }
+      ],
+      "narrativeStatus": "ABSTAIN"
+    },
+    "priorCase": {
+      "caseId": "55fe1cfe-36aa-4716-8b11-9d0c8ec4aab7",
+      "runId": "d3cbace7-0351-4958-b2eb-886b323c23e1",
+      "status": "INCOMPLETE_INSUFFICIENT_EVIDENCE",
+      "subjectIntegrityIssue": {
+        "code": "LEGACY_SUBJECT_INTEGRITY",
+        "warning": "Historical report may attribute another customer’s outgoing activity to the alert subject. Retain for audit only; rerun the investigation before relying on it.",
+        "identified_at": "2026-12-22T20:29:25.577795+00:00",
+        "transaction_id": "f85f85f9-af00-5c1a-ab2d-f4353fb3d789",
+        "original_status": "COMPLETE",
+        "alert_customer_id": "ed38d1a4-6ecc-5267-8a2d-a5a68eb0a437"
+      },
+      "evidenceIntegrityIssue": null,
+      "summary": "Historical report may attribute another customer’s outgoing activity to the alert subject. Retain for audit only; rerun the investigation before relying on it. Deterministic report assembled from 4 findings and 3 recommendations.",
+      "confidenceText": "Historical report may attribute another customer’s outgoing activity to the alert subject. Retain for audit only; rerun the investigation before relying on it.",
+      "findingCount": 4,
+      "decisionAttempted": false
+    }
+  }
+}

@@ -105,7 +105,8 @@ def record_human_decision(
         # case lock excludes concurrent run admission. Retain failed history.
         runs = conn.execute(
             text(
-                "SELECT investigation_run_id, status, supersedes_run_id FROM "
+                "SELECT investigation_run_id, status, supersedes_run_id, "
+                "subject_integrity_issue, evidence_integrity_issue FROM "
                 "investigation_runs "
                 "WHERE case_id = :cid "
                 "ORDER BY started_at DESC NULLS LAST, investigation_run_id DESC "
@@ -144,6 +145,25 @@ def record_human_decision(
             if investigation_status != "COMPLETE" or investigation_run_id is None:
                 raise DecisionValidationError(
                     "APPROVE and REJECT require a COMPLETE investigation."
+                )
+            if (
+                selected_run is None
+                or selected_run.subject_integrity_issue is not None
+                or selected_run.evidence_integrity_issue is not None
+            ):
+                raise DecisionValidationError(
+                    "APPROVE and REJECT are blocked on flagged investigation runs."
+                )
+            direction = conn.scalar(
+                text(
+                    "SELECT coverage->'subject'->>'direction' "
+                    "FROM investigation_coverage WHERE investigation_run_id = :rid"
+                ),
+                {"rid": investigation_run_id},
+            )
+            if direction is not None and direction not in {"outgoing", "internal"}:
+                raise DecisionValidationError(
+                    "APPROVE and REJECT require an outgoing or internal subject direction."
                 )
             try:
                 report = assemble_report(conn, investigation_run_id)

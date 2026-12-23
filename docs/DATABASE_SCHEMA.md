@@ -6,7 +6,7 @@ Provision separate bank databases with a common migration history and a central 
 
 **Read every coding session?** Yes, for any change touching data.
 
-**Status of this document:** Describes the implemented PostgreSQL schema through Alembic migration `b709c1202217`. Keep this file in sync with migrations — divergence is a documentation defect (`CLAUDE.md` §9).
+**Status of this document:** Describes the implemented PostgreSQL schema through Alembic migration `b709c1202218`. Keep this file in sync with migrations — divergence is a documentation defect (`CLAUDE.md` §9).
 
 ---
 
@@ -505,6 +505,6 @@ The first context is preserved on worker recovery. Only unavailable narratives m
 
 ## V1.1 subject and evidence integrity
 
-`b709c1202216` records a `subject_integrity_issue` with original status and warning on legacy affected investigations. `b709c1202217` records `evidence_integrity_issue` for historical bank reports missing mandatory coverage. Affected current run/job status is incomplete. Findings, original evidence, advisory narrative and historical coverage remain retained. New version 2 report contexts capture bank/job, alert subject and direction, published configuration/policy selection, source record identifiers, ingestion timestamps and hashes. See [remediation tracker](V1_1_REMEDIATION.md).
+`b709c1202216` records a `subject_integrity_issue` with original status and warning on legacy affected investigations. `b709c1202217` records `evidence_integrity_issue` for historical bank reports missing mandatory coverage. `b709c1202218` adds `BEFORE UPDATE OF subject_integrity_issue, evidence_integrity_issue` trigger `trg_investigation_runs_immutable_integrity_issues` (`prevent_integrity_issue_mutation()`) so neither column can be modified or cleared once non-null, including by runtime roles that retain `UPDATE` on `investigation_runs`. Affected current run/job status is incomplete. Findings, original evidence, advisory narrative and historical coverage remain retained. New version 2 report contexts capture bank/job, alert subject and direction, published configuration/policy selection, source record identifiers, ingestion timestamps and hashes. See [remediation tracker](V1_1_REMEDIATION.md).
 
 The directory provisioner adds bank-local employee `bank_entitlements`, a one-time synthetic `entitlement_bootstrap` marker, `bank_data_governance`, atomic `rate_buckets` and finite `integration_credentials.expires_at`. Audit event `bank_id` and `details` store attribution and change history. Runtime can read entitlements and governance and charge rate counters, while maintenance owns approval and retention.
