@@ -20,7 +20,7 @@ def client(app_role_engine: Engine) -> typing.Generator[TestClient, None, None]:
 
 
 @pytest.mark.parametrize(
-    "role", ["analyst", "senior_analyst", "compliance_manager", "admin"]
+    "role", ["investigator"]
 )
 def test_get_me_valid_token_exact_fields(
     client: TestClient, superuser_engine: Engine, role: str
@@ -50,7 +50,7 @@ def test_get_me_unauthenticated_returns_401(client: TestClient) -> None:
 def test_get_me_revoked_token_returns_401(
     client: TestClient, superuser_engine: Engine
 ) -> None:
-    uid = _seed_user(superuser_engine, "analyst")
+    uid = _seed_user(superuser_engine, "investigator")
     try:
         issued = issue_token(superuser_engine, uid, label="me-revoke")
         assert revoke_token(superuser_engine, issued.token_id) is True
@@ -65,7 +65,7 @@ def test_get_me_revoked_token_returns_401(
 def test_get_me_deactivated_user_returns_401(
     client: TestClient, superuser_engine: Engine
 ) -> None:
-    uid = _seed_user(superuser_engine, "senior_analyst")
+    uid = _seed_user(superuser_engine, "investigator")
     try:
         issued = issue_token(superuser_engine, uid, label="me-deactivate")
         assert deactivate_user(superuser_engine, uid) is True

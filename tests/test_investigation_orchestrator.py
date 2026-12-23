@@ -113,6 +113,7 @@ def clean_db(superuser_engine: Engine) -> Generator[None, None, None]:
     _cleanup(superuser_engine)
 
 
+@pytest.mark.parametrize("bank_mode", [False, True])
 @patch("meridian.orchestration.policy_agent_dispatch.retrieve_policy_evidence")
 @patch("meridian.orchestration.graph_agent_dispatch._execute_graph_agent")
 @patch("meridian.orchestration.transaction_agent_dispatch.compute_amount_deviation")
@@ -122,6 +123,8 @@ def test_all_evidence_found(
     mock_retrieve: Any,
     app_role_engine: Engine,
     superuser_engine: Engine,
+    bank_mode: bool,
+    monkeypatch,
 ) -> None:
     tid = uuid.uuid4()
     case_id = _seed_case_and_alert(superuser_engine, transaction_id=tid)
@@ -146,8 +149,10 @@ def test_all_evidence_found(
         ),
         cycle=CycleNotFound(account_id=uuid.uuid4()),
         chain=ChainDepthComputed(
-            account_id=uuid.uuid4(), depth=0, chain_entity_ids=(),
-                chain_relationship_ids=(),
+            account_id=uuid.uuid4(),
+            depth=0,
+            chain_entity_ids=(),
+            chain_relationship_ids=(),
         ),
     )
     mock_retrieve.return_value = PolicyEvidenceFound(
@@ -166,9 +171,42 @@ def test_all_evidence_found(
         ]
     )
 
-    status = orchestrate_investigation(app_role_engine, case_id)
+    context = None
+    if bank_mode:
+        from datetime import datetime, timezone
 
-    assert status == "COMPLETE"
+        from meridian.identity.banks import BankContext
+
+        context = BankContext(
+            "bank-a",
+            "Alder",
+            "meridian_test",
+            uuid.uuid4(),
+            "test@example.invalid",
+            "employee",
+            uuid.uuid4(),
+            datetime.now(timezone.utc),
+        )
+        monkeypatch.setattr(BankContext, "engine", lambda self: app_role_engine)
+        monkeypatch.setattr(
+            "meridian.retrieval.service.load_connector", lambda context: None
+        )
+    status = orchestrate_investigation(app_role_engine, case_id, bank_context=context)
+
+    expected = "INCOMPLETE_INSUFFICIENT_EVIDENCE" if bank_mode else "COMPLETE"
+    assert status == expected
+    if bank_mode:
+        with app_role_engine.connect() as conn:
+            coverage = conn.scalar(
+                text(
+                    "SELECT coverage FROM investigation_coverage JOIN investigation_runs USING(investigation_run_id) WHERE case_id=:id"
+                ),
+                {"id": case_id},
+            )
+        assert coverage["history"]["complete"] is False
+        assert coverage["evidence_complete"] is False
+        assert coverage["check_outcomes"]["amount deviation"] == "performed"
+        assert coverage["check_outcomes"]["policy retrieval"] == "performed"
     mock_compute.assert_called_once()
     mock_run_graph.assert_called_once()
     mock_retrieve.assert_called_once()
@@ -182,7 +220,7 @@ def test_all_evidence_found(
     )
     assert query == "TEST_ALERT"
 
-    _assert_terminal_state(superuser_engine, case_id, "COMPLETE")
+    _assert_terminal_state(superuser_engine, case_id, expected)
 
 
 @patch("meridian.orchestration.policy_agent_dispatch.retrieve_policy_evidence")
@@ -218,8 +256,10 @@ def test_policy_evidence_insufficient(
         ),
         cycle=CycleNotFound(account_id=uuid.uuid4()),
         chain=ChainDepthComputed(
-            account_id=uuid.uuid4(), depth=0, chain_entity_ids=(),
-                chain_relationship_ids=(),
+            account_id=uuid.uuid4(),
+            depth=0,
+            chain_entity_ids=(),
+            chain_relationship_ids=(),
         ),
     )
     mock_retrieve.return_value = PolicyEvidenceInsufficient()
@@ -378,8 +418,10 @@ def test_policy_agent_hard_failure(
         ),
         cycle=CycleNotFound(account_id=uuid.uuid4()),
         chain=ChainDepthComputed(
-            account_id=uuid.uuid4(), depth=0, chain_entity_ids=(),
-                chain_relationship_ids=(),
+            account_id=uuid.uuid4(),
+            depth=0,
+            chain_entity_ids=(),
+            chain_relationship_ids=(),
         ),
     )
     mock_retrieve.side_effect = RuntimeError("Policy Boom")
@@ -427,8 +469,10 @@ def test_21_provenance(
         ),
         cycle=CycleNotFound(account_id=uuid.uuid4()),
         chain=ChainDepthComputed(
-            account_id=uuid.uuid4(), depth=0, chain_entity_ids=(),
-                chain_relationship_ids=(),
+            account_id=uuid.uuid4(),
+            depth=0,
+            chain_entity_ids=(),
+            chain_relationship_ids=(),
         ),
     )
     mock_retrieve.return_value = PolicyEvidenceFound(citations=[])
@@ -504,8 +548,10 @@ def test_22_authoring_failure(
         ),
         cycle=CycleNotFound(account_id=uuid.uuid4()),
         chain=ChainDepthComputed(
-            account_id=uuid.uuid4(), depth=0, chain_entity_ids=(),
-                chain_relationship_ids=(),
+            account_id=uuid.uuid4(),
+            depth=0,
+            chain_entity_ids=(),
+            chain_relationship_ids=(),
         ),
     )
     mock_retrieve.return_value = PolicyEvidenceFound(citations=[])
@@ -595,8 +641,10 @@ def test_24_policy_agent_hard_failure(
         ),
         cycle=CycleNotFound(account_id=uuid.uuid4()),
         chain=ChainDepthComputed(
-            account_id=uuid.uuid4(), depth=0, chain_entity_ids=(),
-                chain_relationship_ids=(),
+            account_id=uuid.uuid4(),
+            depth=0,
+            chain_entity_ids=(),
+            chain_relationship_ids=(),
         ),
     )
     mock_retrieve.side_effect = RuntimeError("Policy Boom")
@@ -639,8 +687,10 @@ def test_25_incomplete_path_only_supported_findings(
         ),
         cycle=CycleNotFound(account_id=uuid.uuid4()),
         chain=ChainDepthComputed(
-            account_id=uuid.uuid4(), depth=0, chain_entity_ids=(),
-                chain_relationship_ids=(),
+            account_id=uuid.uuid4(),
+            depth=0,
+            chain_entity_ids=(),
+            chain_relationship_ids=(),
         ),
     )
     mock_retrieve.return_value = PolicyEvidenceFound(
@@ -707,8 +757,10 @@ def test_26_second_incomplete_path(
         ),
         cycle=CycleNotFound(account_id=uuid.uuid4()),
         chain=ChainDepthComputed(
-            account_id=uuid.uuid4(), depth=0, chain_entity_ids=(),
-                chain_relationship_ids=(),
+            account_id=uuid.uuid4(),
+            depth=0,
+            chain_entity_ids=(),
+            chain_relationship_ids=(),
         ),
     )
     mock_retrieve.return_value = None
@@ -780,8 +832,10 @@ def test_27_end_to_end_worked_example(
         ),
         cycle=CycleNotFound(account_id=uuid.uuid4()),
         chain=ChainDepthComputed(
-            account_id=uuid.uuid4(), depth=0, chain_entity_ids=(),
-                chain_relationship_ids=(),
+            account_id=uuid.uuid4(),
+            depth=0,
+            chain_entity_ids=(),
+            chain_relationship_ids=(),
         ),
     )
     mock_retrieve.return_value = PolicyEvidenceFound(
@@ -843,3 +897,87 @@ def test_27_end_to_end_worked_example(
         if sig
     )
     assert has_target_signal, f"Signals: {signals}"
+
+
+@pytest.mark.parametrize("direction", ["incoming", "unrelated", "unresolved"])
+def test_subject_mismatch_abstains(app_role_engine, superuser_engine, direction):
+    from meridian.agents.report.report_assembly import assemble_report
+
+    tid = uuid.uuid4()
+    case = _seed_case_and_alert(superuser_engine, transaction_id=tid)
+    other = uuid.uuid4()
+    third = uuid.uuid4()
+    destination = uuid.uuid4()
+    with superuser_engine.begin() as conn:
+        subject = conn.scalar(
+            text(
+                "SELECT customer_id FROM alerts JOIN cases USING(alert_id) WHERE case_id=:id"
+            ),
+            {"id": case},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO customers(customer_id,full_name,is_synthetic) VALUES (:other,'Other',true),(:third,'Third',true)"
+            ),
+            {"other": other, "third": third},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO accounts(account_id,customer_id,status) VALUES (:id,:owner,'active')"
+            ),
+            {
+                "id": destination,
+                "owner": subject if direction in {"incoming", "internal"} else third,
+            },
+        )
+        if direction != "internal":
+            conn.execute(
+                text(
+                    "UPDATE accounts SET customer_id=:owner WHERE account_id=(SELECT source_account_id FROM transactions WHERE transaction_id=:id)"
+                ),
+                {"owner": other, "id": tid},
+            )
+        if direction == "unresolved":
+            conn.execute(
+                text(
+                    "UPDATE alerts SET transaction_id=NULL WHERE alert_id=(SELECT alert_id FROM cases WHERE case_id=:id)"
+                ),
+                {"id": case},
+            )
+        else:
+            conn.execute(
+                text(
+                    "UPDATE transactions SET destination_account_id=:destination WHERE transaction_id=:id"
+                ),
+                {"destination": destination, "id": tid},
+            )
+    with (
+        patch(
+            "meridian.orchestration.investigation_orchestrator.run_transaction_agent"
+        ) as tx_agent,
+        patch(
+            "meridian.orchestration.investigation_orchestrator.run_graph_agent"
+        ) as graph_agent,
+        patch(
+            "meridian.orchestration.investigation_orchestrator.run_policy_agent",
+            return_value=PolicyEvidenceInsufficient(),
+        ),
+    ):
+        assert (
+            orchestrate_investigation(app_role_engine, case)
+            == "INCOMPLETE_INSUFFICIENT_EVIDENCE"
+        )
+        tx_agent.assert_not_called()
+        graph_agent.assert_not_called()
+    with app_role_engine.connect() as conn:
+        run = conn.scalar(
+            text(
+                "SELECT investigation_run_id FROM investigation_runs WHERE case_id=:id"
+            ),
+            {"id": case},
+        )
+    report = assemble_report(app_role_engine, run)
+    assert report.coverage["subject"]["direction"] == direction
+    assert report.coverage["subject"]["customer_id"] == str(subject)
+    assert report.coverage["limitations"]
+    assert not report.risk_signals

@@ -58,5 +58,5 @@ class InvestigationOutcome:
     alert_type: str
     transaction: TransactionOutcome | None
     graph: GraphOutcome | None
-    policy: PolicyOutcome
+    policy: PolicyOutcome | None
     sanctions: SanctionsOutcome | None = None

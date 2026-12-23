@@ -11,7 +11,10 @@ from meridian.agents.policy.model_config import MODEL_NAME, MODEL_REVISION
 # Model inference uses NO external embedding API and NO API key.
 # Dimension: 384
 embedding_model = SentenceTransformer(
-    MODEL_NAME, revision=MODEL_REVISION, device="cpu", trust_remote_code=False,
+    MODEL_NAME,
+    revision=MODEL_REVISION,
+    device="cpu",
+    trust_remote_code=False,
 )
 
 
@@ -98,7 +101,11 @@ def reciprocal_rank_fusion(
 
 
 def retrieve_candidates(
-    session: Session, query: str, k: int = 60, top_k: int = 5
+    session: Session,
+    query: str,
+    k: int = 60,
+    top_k: int = 5,
+    document_ids: list[Any] | None = None,
 ) -> List[Dict[str, Any]]:
     """
     Retrieves policy chunk candidates using a hybrid search:
@@ -151,6 +158,7 @@ def retrieve_candidates(
         FROM document_chunks c
         JOIN documents d ON c.document_id = d.document_id
         WHERE to_tsvector('english', c.chunk_text) @@ plainto_tsquery('english', :query)
+            AND (:all_documents OR d.document_id=ANY(CAST(:documents AS uuid[])))
         ORDER BY
             lexical_score DESC,
             d.title COLLATE "C" ASC,
@@ -159,7 +167,14 @@ def retrieve_candidates(
             c.chunk_id ASC
         """
     )
-    lexical_results = session.execute(lexical_sql, {"query": query}).fetchall()
+    lexical_results = session.execute(
+        lexical_sql,
+        {
+            "query": query,
+            "all_documents": document_ids is None,
+            "documents": document_ids or [],
+        },
+    ).fetchall()
 
     # Rank mapping (1-based)
     lexical_ranks = {
@@ -183,6 +198,7 @@ def retrieve_candidates(
             1 - (c.embedding <=> cast(:embedding as vector(384))) as cosine_similarity
         FROM document_chunks c
         JOIN documents d ON c.document_id = d.document_id
+        WHERE (:all_documents OR d.document_id=ANY(CAST(:documents AS uuid[])))
         ORDER BY
             c.embedding <=> cast(:embedding as vector(384)) ASC,
             d.title COLLATE "C" ASC,
@@ -192,7 +208,12 @@ def retrieve_candidates(
         """
     )
     semantic_results = session.execute(
-        semantic_sql, {"embedding": str(query_embedding)}
+        semantic_sql,
+        {
+            "embedding": str(query_embedding),
+            "all_documents": document_ids is None,
+            "documents": document_ids or [],
+        },
     ).fetchall()
 
     semantic_ranks = {
@@ -200,8 +221,12 @@ def retrieve_candidates(
     }
 
     query_max_cosine = max(
-        (float(row.cosine_similarity) for row in semantic_results
-         if row.cosine_similarity is not None), default=None,
+        (
+            float(row.cosine_similarity)
+            for row in semantic_results
+            if row.cosine_similarity is not None
+        ),
+        default=None,
     )
     metadata = {}
     for row in semantic_results:

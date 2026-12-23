@@ -14,8 +14,8 @@ Exercise same-bank sharing and cross-bank denial across UI, API, jobs and export
 |---|---|---|
 | **Unit** | Individual function/class behavior | `evaluate_evidence_sufficiency()` returns false when `evidence_ids` is empty |
 | **Database integrity** | Schema constraints, migrations apply cleanly, FK/constraint behavior | Inserting a `finding` with a non-resolvable `evidence_id` fails validation |
-| **API contract** | Endpoint request/response shape, status codes | Approve endpoint requires `analyst`/`senior_analyst` role, else 403 |
-| **Authentication/authorization** | RBAC enforcement | Non-assigned analyst cannot approve another analyst's case (unless senior) |
+| **API contract** | Endpoint request/response shape, status codes | Approve endpoint requires an active Investigator and supported report |
+| **Authentication/authorization** | Verified bank membership | Colleagues share their bank’s cases; cross-bank case access fails |
 | **Agent behavior** | Correct tool selection, correct output structure per agent | TransactionAgent returns `UNKNOWN` when insufficient history exists, not a fabricated average |
 | **Tool permissions** | Agents cannot exceed their allow-list | GraphAgent's tool call attempting a write is rejected |
 | **RAG retrieval** | Retrieval precision/recall on the labeled query set | PolicyAgent returns the expected policy chunk for a known alert pattern |
@@ -194,9 +194,9 @@ Run these commands from the repository root **before stopping the disposable dat
 PYTHONPATH=src LLM_PROVIDER=mock LLM_API_KEY='' uv run --frozen --no-sync python frontend/e2e/run.py
 ```
 
-The [runner](../frontend/e2e/run.py) validates the disposable target, seeds it if needed and starts the built Next.js server and FastAPI on loopback. It issues short-lived synthetic credentials and revokes them during teardown. Only the test helper assigns synthetic cases. The browser uses the real gateway. The runner uses direct API calls for fixture setup and independent contract checks.
+The [runner](../frontend/e2e/run.py) validates the disposable target, seeds it if needed and starts the built Next.js server and FastAPI on loopback. It issues short-lived credentials to two synthetic Investigators, verifies shared case access and revokes tokens during teardown. The browser uses the real gateway. The runner uses direct API calls for fixture setup and independent contract checks.
 
-[Component tests](../frontend/tests/parity.test.tsx) cover screening and draft branches. [Gateway tests](../frontend/tests/gateway.test.ts) check cookie encryption, expiry, deadlines and route restrictions. [Playwright](../frontend/e2e) covers roles, decisions, report and audit responses, failures, session isolation and layout. Test-only HTTP failures are injected separately. See the [original test mapping](../frontend/VERIFICATION.md) and [seed regression](../tests/test_seed_integrity.py).
+[Component tests](../frontend/tests/parity.test.tsx) cover screening and draft branches. [Gateway tests](../frontend/tests/gateway.test.ts) check cookie encryption, expiry, deadlines and route restrictions. [Playwright](../frontend/e2e) covers collaboration, decisions, report and audit responses, failures, session isolation and layout. Test-only HTTP failures are injected separately. See the [original test mapping](../frontend/VERIFICATION.md) and [seed regression](../tests/test_seed_integrity.py).
 
 ## 5. CI Requirements
 
@@ -230,8 +230,7 @@ The supported start path must retain the case row lock through its INSERT commit
 retaining alert intake INSERT and required case/investigation/audit writes.
 
 `test_decision_state_gate.py` covers all four actions across five investigation
-states and five actor categories (assigned/unassigned analyst, senior analyst,
-compliance manager, admin), plus corrupt COMPLETE reports and a real concurrent
+states and four reviewable case states, plus corrupt COMPLETE reports and a real concurrent
 decision/start race. `test_decision_run_link.py` verifies persisted run provenance
 and ambiguity rejection. Existing audit-failure rollback tests use valid supported
 reports, so they reach the actual audit insertion boundary.
@@ -248,3 +247,68 @@ PYTHONPATH=src LLM_PROVIDER=groq LLM_MODEL=openai/gpt-oss-20b .venv/bin/python s
 ```
 
 Only on primary failure may the operator repeat the second command once with LLM_MODEL set to openai/gpt-oss-120b. No benchmark invocation belongs in CI.
+
+
+### Bank-routed verification (T03/T04)
+
+See [the local two-bank guide](TWO_BANK_DEMO.md#reproduce-local-sso-and-browser-verification) for dedicated PostgreSQL, authenticated API and Chromium checks. These run against only the disposable fictional bank databases. The ordinary test suite remains guarded by the separate test database.
+
+
+## T05/T06 import regression coverage
+
+[Canonical and parser tests](../tests/test_intake.py) exercise precision,
+currency and date validation, duplicate/conflicting canonical content, graph
+source inserts under the restricted runtime role, atomic rollback, malformed
+CSV/XLSX, formula rejection, row limits and the mock/hosted mapping output
+boundary. [Independent bank verification](../scripts/verify-intake.py)
+exercises T05 directly and T06 through authenticated HTTP, including
+simultaneous and repeated confirmation. The [Chromium intake scenario](../frontend/e2e/intake.spec.ts)
+covers both bank file formats, manual mapping, saved reuse, history, report
+access and responsive layout. See [the recorded results and commands](TWO_BANK_DEMO.md#independent-t06-verification-and-browser-reproduction).
+
+## T07/T08 independent integration verification
+
+Run the commands in [the two-bank guide](TWO_BANK_DEMO.md#t07--external-bank-integration-api) using marked fictional bank databases. The T07 and T08 commands are separate and verify the actual intake, bank authentication, REST transport, reconciliation and reports without a live model provider. The focused [connector tests](../tests/test_bank_connectors.py) exercise egress denial for unapproved origins and private DNS resolutions, redirect rejection, authentication failure, bounded rate-limit retry and the body-size limit.
+
+Observed 2026-12-22 local results on migration `b709c1202210`:
+
+| Check | Result |
+|---|---|
+| Independent T07 | Passed for Alder and Birch, including file/API convergence, concurrent submissions, mapping and conflict receipts, credential lifecycle and bank isolation |
+| Independent T08 | Passed for both connectors, full/partial history, unavailable/malformed responses, late transaction and pending customer/account reconciliation, historical report preservation and foreign-origin denial |
+| Disposable Python regression | 1,192 passed, five deprecation warnings |
+| Vitest | 41 passed |
+| ESLint, TypeScript, production Next.js build | Passed |
+| Legacy Chromium | 26 passed, 3 separately gated cases skipped |
+| New integration Chromium | 1 passed, with two verified employees and actual bank connector retrieval |
+| Ruff, strict mypy, Markdown, source secret scan | Passed |
+
+The browser verification uses generated synthetic credentials and ephemeral configuration; no real bank API, hosted CI or live model call is asserted. Reproduce the full regression with the existing guarded disposable database commands and run the additional browser scenario with [the integration browser runner](../scripts/verify-integration-browser.sh).
+
+
+## T09 and T10 regression results
+
+[Focused Python tests](../tests/test_investigation_configuration_jobs.py) validate strict parameter ranges, unknown/duplicate checks, default configuration selection, PostgreSQL admission deduplication, a fenced active attempt, abandoned attempt transitions, exhaustion and a unique terminal notification. [Independent bank verification](../scripts/verify-config-jobs.py) executes T09 and T10 separately, covering actual bank-local policy ingestion and retrieval, versioned reports and 90/180-day mapped REST coverage, shared worker claims, real SIGKILL/restart, transient retry and permanent failure (injected execution-boundary exceptions), unavailable connector partial results, bank-local access and notification reads. The [configuration/job Chromium scenario](../frontend/e2e/config-jobs.spec.ts) uses real employee MFA, settings activation, refresh, report and notification state across both banks.
+
+Observed local verification on 2026-12-22:
+
+| Check | Result |
+|---|---|
+| Independent T09 | Passed for Alder Harbor and Birch Valley, including actual mapped REST windows and policy citation source/version checks |
+| Independent T10 | Passed for both banks; real worker kill/restart; transient retry and permanent terminal notification |
+| Python full guarded regression | 1,206 passed, five deprecation warnings |
+| Vitest | 41 passed |
+| Chromium legacy | 26 passed, four separate bank scenarios gated |
+| Chromium configuration/jobs | 1 passed, both banks |
+| Chromium integration | 1 passed, background job polling and partial coverage |
+| T07/T08 compatibility | Both independent scripts passed |
+| Both bank migrations and independent reset checks | `b709c1202214`; repeat provisioning and both resets passed on separate disposable cluster |
+| Ruff, mypy, TypeScript, ESLint, production builds, Markdown, redacted source/history secret scan | Passed |
+| Compose worker smoke | Worker image started with both bank runtime connections and checked both queues |
+
+Reproduce using [the two-bank verification commands](TWO_BANK_DEMO.md#independent-t09-and-t10-verification). The test and demo use synthetic data and the offline model/mock provider. For reset verification, use a separate disposable cluster; the `check` action recreates the selected bank. The working demo databases were preserved.
+
+
+## V1.1 remediation verification
+
+See [V1.1 tracker](V1_1_REMEDIATION.md) and [packaged probe receipts](verification/v1.1-remediation/). Use the same guarded disposable PostgreSQL setup for focused `tests/test_v11_security.py`, `tests/test_investigation_orchestrator.py` and full regression. For the original recipient reproduction use `frontend/` and `MERIDIAN_PROBE_DEST=../docs/verification/v1.1-remediation/browser-final node ../docs/verification/v1.1-remediation/recipient-probe.cjs`. The control-and-subject Python probe uses the marked demo database and HTTP API to verify both fictional banks, fresh test keys and cases, ordinary-investigator denial and immutable prior snapshots. Local synthetic checks do not certify real-bank deployment or AML effectiveness.

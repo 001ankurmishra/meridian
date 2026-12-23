@@ -30,6 +30,9 @@ def run_policy_agent(
     investigation_run_id: uuid.UUID,
     query: str,
     agent_run_id: uuid.UUID | None = None,
+    *,
+    document_ids: list[uuid.UUID] | None = None,
+    top_k: int = 5,
 ) -> PolicyAgentResult:
     """Run PolicyAgent and record the invocation.
 
@@ -45,7 +48,13 @@ def run_policy_agent(
 
     def _do_retrieve() -> PolicyAgentResult:
         with Session(engine) as session:
-            return retrieve_policy_evidence(session, query)
+            return (
+                retrieve_policy_evidence(session, query)
+                if document_ids is None
+                else retrieve_policy_evidence(
+                    session, query, document_ids=document_ids, top_k=top_k
+                )
+            )
 
     return record_agent_run(
         engine,

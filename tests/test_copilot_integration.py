@@ -25,8 +25,8 @@ from tests.test_report_assembly import (
 @pytest.fixture
 def seeded(superuser_engine, app_role_engine):
     customer, transaction = setup_customer_and_transaction(superuser_engine)
-    user = _seed_user(superuser_engine, "analyst")
-    other = _seed_user(superuser_engine, "analyst")
+    user = _seed_user(superuser_engine, "investigator")
+    other = _seed_user(superuser_engine, "investigator")
     try:
         case = setup_case(
             superuser_engine, setup_alert(superuser_engine, customer, transaction)
@@ -86,9 +86,9 @@ def test_auth_case_run_and_revocation_boundaries(
     app_role_engine, superuser_engine, seeded
 ):
     case, run, token, other, _ = seeded
+    assert load_package(app_role_engine, other.plaintext_token, case, run)
     for credential, requested_case, requested_run in [
         ("invalid", case, run),
-        (other.plaintext_token, case, run),
         (token.plaintext_token, uuid4(), run),
         (token.plaintext_token, case, uuid4()),
     ]:

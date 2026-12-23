@@ -23,10 +23,11 @@ import {
   Alert,
 } from "@/components/ui";
 import { request, identity } from "@/lib/client";
-import { eligible, seed } from "@/lib/contracts";
-import { create, investigate, report, generate } from "@/features/actions";
+import { eligible, jobSchema, complete, incomplete } from "@/lib/contracts";
+import { BankDashboard } from "@/features/dashboard";
+import { bankSeed, create, investigate, report, generate, history } from "@/features/actions";
 const stages = [
-  "Check senior access",
+  "Check employee access",
   "Create seeded case",
   "Investigate",
   "Fetch report",
@@ -61,16 +62,24 @@ function Guided() {
     setIndex(0);
     try {
       const me = await request("me", identity);
-      if (me.role !== "senior_analyst")
-        throw new Error("This demo flow requires a senior analyst token.");
       if (!active.current) return;
       setIndex(++step);
-      const { case_id: key, alert_id } = await create(seed);
+      const { case_id: key, alert_id } = await create(await bankSeed(me.bank_id));
       if (!active.current) return;
       update({ receipt: alert_id }, 0, key);
       window.history.replaceState(null, "", "/overview?caseId=" + key);
       setIndex(++step);
-      const { status } = await investigate(key);
+      const result = await investigate(key);
+      let status = result.status;
+      const job_id = result.job_id;
+      if (me.bank_id && job_id) {
+        while (active.current && ["QUEUED","RUNNING"].includes(status)) {
+          await new Promise(resolve => setTimeout(resolve, 1000));
+          status = (await request("jobs/" + job_id, jobSchema)).status;
+        }
+        if (status === "COMPLETED") status = complete;
+        if (status === "COMPLETED_WITH_MISSING_DATA") status = incomplete;
+      }
       if (!active.current) return;
       update(
         { status, locked: status !== "FAILED" },
@@ -121,9 +130,8 @@ function Guided() {
       <div>
         <h2>Create a case and prepare it for review</h2>
         <p>
-          Use the seeded transfer from Rahul Sharma to Tech Solutions Inc.
-          Meridian gathers evidence and assembles a report. You make the final
-          decision.
+          Use the seeded transfer for your workspace.
+          Meridian gathers evidence and assembles a report for review.
         </p>
       </div>
       <ol className="guide">
@@ -177,23 +185,22 @@ function Guided() {
   );
 }
 export default function Overview() {
-  const { id, user, state } = useCase();
-  const senior = user.role === "senior_analyst";
+  const { id, state, user } = useCase();
   return (
     <>
       <PageHeader
         title="Overview"
         text="Start an investigation or find a case by ID or customer name."
       >
-        {senior && (
-          <Link className="button" href="/cases/new">
+        {(          <Link className="button" href="/cases/new">
             <FilePlus2 />
             Case Intake
           </Link>
         )}
       </PageHeader>
-      <div className={senior ? "columns" : ""}>
-        {senior && <Guided />}
+      {user.bank_id && <BankDashboard />}
+      <div className="columns">
+        <Guided />
         <section className="card stack">
           <h2 className="line">
             <FolderOpen />
@@ -214,7 +221,7 @@ export default function Overview() {
                     <FileText />
                     Review report
                   </Link>
-                  {user.role !== "admin" && (
+                  {(
                     <Link
                       className="button"
                       href={"/cases/" + id + "/decision"}
@@ -232,12 +239,42 @@ export default function Overview() {
               <h3>No case selected</h3>
               <p>
                 Search by case ID or customer name in the top bar
-                {senior ? " or create a new case in Case Intake" : ""}.
+                 or create a new case in Case Intake.
               </p>
             </div>
           )}
         </section>
       </div>
+      <SharedHistory />
     </>
   );
+}
+
+function SharedHistory() {
+  const [rows, setRows] = useState<Awaited<ReturnType<typeof history>>>();
+  const [offset, setOffset] = useState(0);
+  const [error, setError] = useState("");
+  const { id } = useCase();
+  useEffect(() => {
+    let active = true;
+    history(offset).then((data) => { if (active) setRows(data); })
+      .catch((e) => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [offset, id]);
+  return <section className="card stack" id="history">
+    <h2>Shared investigation history</h2>
+    <ErrorMessage message={error} />
+    {!rows ? <Loading>Loading investigations…</Loading> : rows.matches.length ? <>
+      {rows.matches.map((item) => <div className="split" key={item.case_id}>
+        <div><strong>{item.customer_name}</strong><br /><code>{item.case_id}</code></div>
+        <span>{item.case_status}</span>
+        <Link className="button" href={"/cases/" + item.case_id + "/investigation"}>Open case</Link>
+        <Link className="button" href={"/cases/" + item.case_id + "/report"}>Report</Link>
+      </div>)}
+      <div className="line">
+        <button disabled={!offset} onClick={() => setOffset(Math.max(0, offset - 25))}>Previous</button>
+        <button disabled={rows.next_offset === null} onClick={() => setOffset(rows.next_offset ?? offset)}>Next</button>
+      </div>
+    </> : <p>No investigations yet.</p>}
+  </section>;
 }

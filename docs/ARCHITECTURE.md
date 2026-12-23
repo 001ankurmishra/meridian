@@ -2,7 +2,7 @@
 
 ## Two-bank demo direction
 
-Route each request and durable job through verified bank membership to its dedicated database. Share the FastAPI application and investigation code across banks. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+Route each request and durable job through verified bank membership to its dedicated database. Share the FastAPI application and investigation code across banks. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). T03/T04 implement this bank boundary for current requests and T10 implements durable background job routing.
 
 **Read every coding session?** Yes, for the relevant component(s).
 
@@ -13,7 +13,7 @@ Route each request and durable job through verified bank membership to its dedic
 Meridian is built as a **modular monolith** for the MVP and Phase 2, not a microservices/event-streaming system. This is a deliberate deviation from the original brief's suggested stack (see `docs/DECISIONS.md` and ADR-0001). Rationale:
 
 - A single deployable backend with clearly separated internal modules is easier to reason about, test, and audit for a project of this scope.
-- Kafka, multiple databases, and container-orchestrated microservices add operational complexity that isn't justified until there's a demonstrated throughput/scaling requirement (there isn't one — this is a single-analyst-workbench-scale portfolio system).
+- Kafka and container-orchestrated microservices add operational complexity that isn't justified until there's a demonstrated throughput/scaling requirement (there isn't one — this is a single-analyst-workbench-scale portfolio system).
 - Module boundaries are kept clean enough (see §3) that a future split into services is possible without a rewrite, if ever justified (see `docs/ROADMAP.md` Phase 4).
 
 Implemented modular-monolith layout below (§3 documents what is implemented vs. deferred).
@@ -24,17 +24,73 @@ Implemented modular-monolith layout below (§3 documents what is implemented vs.
 
 The [React workspace](../frontend/src/app) calls same-origin Next.js routes. The [gateway](../frontend/src/lib/gateway.ts) unwraps the encrypted session and calls FastAPI over the private Compose network. The frontend receives no database URL or LLM key. See [ADR-0013](decisions/0013-investigation-workspace.md).
 
-The gateway allows identity lookup, case creation, investigation, report retrieval, audit retrieval, draft generation and human decisions. Its browser-only login and logout routes do not change the backend API. The browser uses POST for explicit draft generation and the server maps it to FastAPI's existing GET. The [contract validators](../frontend/src/lib/contracts.ts) check the response shapes and the [actions](../frontend/src/features/actions.ts) bind them to the requested case and run.
+The gateway allows identity lookup, case creation, investigation, report retrieval, audit retrieval, draft generation and human decisions. Its login, enrollment, SSO callback and sign-out paths call the backend identity API; it retains opaque sessions in an encrypted cookie. The browser uses POST for explicit draft generation and the server maps it to FastAPI's existing GET. The [contract validators](../frontend/src/lib/contracts.ts) check the response shapes and the [actions](../frontend/src/features/actions.ts) bind them to the requested case and run.
 
-The [case routes](../src/meridian/api/cases.py) check identity and case access. PostgreSQL stores investigation state and evidence. Local policy retrieval uses full-text search and pgvector. The [report](../src/meridian/agents/report/report_assembly.py) is assembled from persisted records on demand.
+The [case routes](../src/meridian/api/cases.py) obtain the bank engine from the verified employee. PostgreSQL stores investigation state, evidence and audit in each bank database. The central directory stores memberships, credential verifiers, OIDC subject bindings and session hashes. The [bank context](../src/meridian/identity/banks.py) resolves a central session, maps its verified membership to a configured bank database, and selects its scoped runtime pool. The application checks the bank-local employee record; data operations carry that engine explicitly. Pool size is five with five overflow connections per configured URL, pre-ping and recycling, and shutdown disposes the pools. Identity and routing are independent of URL and payload bank hints. Local policy retrieval uses full-text search and pgvector. The [report](../src/meridian/agents/report/report_assembly.py) is assembled from persisted records on demand.
 
 The [copilot route](../src/meridian/api/copilot.py) takes a read-only snapshot and returns a separate advisory draft. Only the hosted option makes an outbound HTTPS inference request. Its [local SQLite file](../src/meridian/copilot/quota.py) contains attempt identifiers, timestamps and token counts. It holds no investigation data. No draft changes a decision or report. See [audit scope](OBSERVABILITY_AND_AUDIT.md).
+
+### Authentication and routing
+
+```mermaid
+flowchart LR
+  B[Browser] --> G[Next.js gateway]
+  G --> A[FastAPI authentication]
+  A --> D[(Central directory)]
+  A --> P[Verified bank context]
+  P --> BA[(Alder database)]
+  P --> BB[(Birch database)]
+```
+
+The shared API uses one Investigator application role. Creation, investigation
+admission and optional human review record the employee ID in the bank audit
+trail. The directory runtime role has no bank database connection grant.
+Bank-specific credentials have no grant to the other bank or directory.
+The legacy single-bank Compose deployment uses its explicit local development
+authentication mode. See [two-bank commands](TWO_BANK_DEMO.md).
+
+### Shared bank intake (T05/T06)
+
+The [intake service](../src/meridian/intake/service.py) resolves external IDs
+within the verified BankContext's database. Canonical Pydantic schemas cover
+customers, accounts, transactions and alerts. Counterparties use the same
+customer/account model and the transaction's external counterparty reference.
+The file interface uses this same transactional write path.
+
+```text
+Browser → Next.js session gateway → authenticated FastAPI import routes
+    → bounded CSV/XLSX parser → local preview → mapping suggestions
+    → employee mapping review → transactional validation (rolled back)
+    → employee confirmation with validation receipt → revalidation + commit
+    → bank-local source records, provenance, versioned mapping, alert/case
+    → investigation submission, progress and report routes
+```
+
+The app holds a transaction advisory lock scoped to the bank database. It
+compares canonical values for an existing (record type, external ID) and
+rejects conflicts. All rows, the mapping version, audit receipt and case
+creation commit together. The fixed PostgreSQL source-insert function retains
+the source tables' direct read-only runtime grants and derives graph nodes
+and relationships from imported account ownership and transfers. The
+canonical service is available for trusted internal callers through
+`ingest_records`. T07 will supply integration identity verification and
+transport using that contract.
+
+The mapping assistant implements the existing structured-output Provider
+protocol. Exact normalized field matches and the mock work offline. The
+configured Groq adapter shares the existing restricted transport and quota,
+sending only identifier-like column names, record type and canonical field
+metadata. It validates suggestions against enumerated source/destination
+fields and falls back to deterministic/manual mapping. All values come from
+the explicit employee-confirmed source columns. No AI provider writes
+records or templates. Coverage reconciliation and retrieval are T08.
 
 ## 3. Module Boundaries (Modular Monolith)
 
 | Module | Responsibility | Owns Data |
 |---|---|---|
-| `case_management` | Alert intake, case lifecycle, assignment field (administration deferred) | `cases`, `alerts` |
+| `intake` | Canonical validation, ID mapping, provenance, file parsing and reviewed field mapping | `intake_records`, `intake_batches`, `intake_occurrences`, `intake_templates` |
+| `case_management` | Alert intake, shared case history, case lifecycle; historical assignment field retained | `cases`, `alerts` |
 | `orchestration` | Investigation workflow control, agent/tool dispatch, evidence-sufficiency gating | `investigation_runs`, `agent_runs`, `screening_results` |
 | `agents.transaction` | Transaction anomaly/behavioral analysis (read-only SQL) | — (reads `transactions`, `accounts`) |
 | `agents.graph` | Entity/transaction graph construction & analysis (read-only) | — (reads `transactions`, `entities`, `graph_relationships`) |
@@ -43,9 +99,9 @@ The [copilot route](../src/meridian/api/copilot.py) takes a read-only snapshot a
 | `agents.report` | Evidence-backed report synthesis; enforces no-unsupported-conclusions rule | `findings`, `recommendations` |
 | `risk_engine` | Deterministic prototype signals under ADR-0005 | `risk_signals` |
 | `evidence` | Canonical evidence records linking findings to source data | `evidence` |
-| `review` | Human approval workflow, decision capture | human decision fields on `cases`/`investigation_runs` |
+| `review` | Optional human review decision capture | human decision fields on `cases`/`investigation_runs` |
 | `audit` | Append-only logging of agent/tool/human actions (`audit_events`, F8); read-only reconstruction of a case's full investigation history for display/audit (`get_case_audit_trail`, F9) | `audit_events` |
-| `identity` | AuthN/AuthZ, RBAC, `GET /me` (`src/meridian/api/me.py`, returns `user_id` and `role` only) | `users`, `api_tokens` (see `docs/DATABASE_SCHEMA.md`) |
+| `identity` | Password/MFA and OIDC, directory membership and scoped pools, employee and bank identity via `GET /me` | Directory identity tables; bank-local `users`, legacy `api_tokens` (see `docs/DATABASE_SCHEMA.md`) |
 | `agents.policy.retrieval` | Hybrid retrieval (PostgreSQL FTS + pgvector cosine + RRF) inside `src/meridian/agents/policy/retrieval.py` | — |
 | `entity_resolution` | Deterministic exact-match logic for customer identities (ADR-0006 D1). Read-only. Produces candidate links for human review. Unwired: not consumed by GraphAgent, orchestrator, evidence, report, risk, or UI paths; persistence deferred (ADR-0006 D5). | — (reads `customers`) |
 
@@ -217,3 +273,63 @@ Per `CLAUDE.md` §10, in priority order for this project: **correctness/evidence
 ## 9. Related Documents
 
 `docs/DATABASE_SCHEMA.md` (data model detail), `docs/SECURITY.md` (trust boundaries), `docs/AI_SAFETY_AND_GUARDRAILS.md` (agent behavioral constraints), `docs/DECISIONS.md` (ADR index), `docs/ROADMAP.md` (phased build-out).
+
+## T07/T08 — bank integration and hybrid retrieval
+
+```mermaid
+flowchart LR
+    F[Employee CSV/XLSX] --> M[Approved mapping or canonical JSON]
+    A[Bank API v1] --> I[Credential hash and scopes in directory]
+    I --> M
+    M --> V[Canonical validation and transactional intake]
+    V --> D[(Scoped bank PostgreSQL)]
+    D --> R[Hybrid retrieval before deterministic checks]
+    R --> C[Configured REST connector]
+    C --> M
+    R --> O[Existing investigation orchestrator and agents]
+    O --> E[Persisted evidence, coverage and report]
+    E --> W[Employee workspace or authorized API lookup]
+```
+
+The [integration routes](../src/meridian/api/integrations.py) authenticate opaque machine bearer credentials by hash in the directory and resolve the same immutable BankContext used by employees. The intake service remains shared with file confirmation. Source writes, external-ID deduplication, reconciliation and transaction admission are bank-local. Machine actions are attributed to the integration and its authorizing employee. Connector configuration is owned by the bank, and each outbound request revalidates the approved per-bank origin and resolves and pins a safe address. The REST connector has a bounded transport and accepts only explicitly mapped records. It uses the [retrieval service](../src/meridian/retrieval/service.py) to identify missing supporting records, validate identifiers and customer history ownership, ingest through the shared service and record coverage. It continues local evidence processing on ordinary retrieval failure.
+
+The orchestrator persists run-scoped coverage with findings and risk signals. A successor run on an incomplete open case has an explicit lineage reference and retains the prior outcome and coverage. Reports can be fetched by historical run ID. A missing customer relationship is represented explicitly for API records. While the relationship is unresolved, customer-dependent checks cannot run. A bank's connector status or partial response does not authorize a decision. See [the API contract](BANK_INTEGRATION_API.md). Bank-mode execution is now admitted and processed through the T10 queue described below.
+
+
+## T09 and T10 — bank configuration and durable processing
+
+```mermaid
+flowchart TD
+    A[Verified employee or integration] --> I[Atomic alert and enqueue]
+    I --> Q[(Bank PostgreSQL job queue)]
+    C[(Bank configuration and policy versions)] --> I
+    Q --> W[Standalone Python worker]
+    W --> D[Hybrid retrieval and reconciliation]
+    D --> T[Shared deterministic checks]
+    T --> R[(Versioned evidence and report)]
+    R --> N[(Terminal job and notification)]
+    Q --> P[Authenticated progress polling]
+    N --> P
+```
+
+The [settings service](../src/meridian/configuration/__init__.py) validates the check catalog and parameter ranges. The employee settings API serializes configuration activation and policy changes with a bank-local advisory transaction lock. Jobs pin the active configuration ID and the selected immutable document IDs under the shared form of that lock. The orchestrator reads those versions and dispatches the existing agents using the specified windows, depth, minimum amount-history sample, policy categories and retrieval count, and screening source. Disabled checks have an explicit coverage outcome. Policy retrieval uses the existing FTS/pgvector fusion and verifies managed policy chunk hashes against their ingestion metadata. Historical runs retain their policy selection, findings and coverage.
+
+[Job admission](../src/meridian/jobs/__init__.py) runs in the same bank transaction as manual, confirmed file or accepted API intake. It serializes on the case row and the partial unique index prevents two queued/running jobs for one case. A duplicate returns its existing logical job. An explicit follow-up can supersede a completed or partial open-case run; failed runs and reports remain recorded. The single-bank development token path continues to exercise synchronous orchestration.
+
+The [worker](../src/meridian/jobs/worker.py) enumerates directory banks using the server configuration. Each bank queue is claimed through `FOR UPDATE SKIP LOCKED` and a session advisory lock held on a dedicated checked-out connection. No central queue or external broker is needed. A completed report committed before a worker crash is detected and the corresponding job finalized on recovery. Otherwise an abandoned in-progress run transitions to FAILED and the worker starts a new attempt. Run admission and final evidence commit verify the current attempt under the job lock. Three attempts are allowed, with delays for retryable database interruptions. Ordinary connector failures retain available evidence. Unexpected or validation errors produce a sanitized failure code and terminal notification. Worker SIGTERM stops new dispatch and allows the current operation to finish; abrupt exit releases the PostgreSQL session lock.
+
+Bank-local job states are QUEUED, RUNNING, COMPLETED, COMPLETED_WITH_MISSING_DATA and FAILED. The corresponding persisted report states are COMPLETE, INCOMPLETE_INSUFFICIENT_EVIDENCE and FAILED. Stage names reflect executed retrieval, reconciliation, transaction, relationship, policy, watchlist and report phases. Notifications are shared by bank and read receipts are individual. The Next.js gateway forwards a fixed allowlist of authenticated status, settings and notification routes. Hosted model draft generation remains explicit and optional.
+
+
+## T11–T13 report and packaged workspace
+
+See the [final architecture diagram](RESULT.MD#final-demonstration-architecture). The worker's completion path captures the alert, referenced transaction and graph rows, job actor and agent timestamps in a bank-local immutable report context. It then calls the existing extractive package validator and configured provider using the final run's scoped connection. Advisory narrative attempts are append-only and report-linked. The worker commits the context, attempt and completion notification together after the deterministic run commits. A recovery path finalizes an already committed deterministic run without recreating the investigation. A bank-employee retry is serialized per report and runs only after an unavailable attempt. Supported drafts and abstentions remain immutable. Only the existing synthetic projection can reach the hosted provider. Failures are shown with a bounded reason and the deterministic report remains accessible.
+
+The dashboard endpoint uses the bank's latest jobs per case and individual notification read state. Report views automatically load in bank workspaces, show version history, data coverage, snapshot rows, relationships, screening, policy citations, advisory claims and audit information. The browser exports JSON and an escaped, self-contained printable HTML document. No new datastore or external service is needed. The local Compose overlay runs the worker and two independent mock REST processes in the application's network namespace so the existing strict loopback origin allowlist continues to apply. Each API uses its own credential, mapped fields and bank-specific port. The directory supplies local password/MFA authentication, with OIDC integration optional.
+
+
+## V1.1 remediation in progress
+
+The orchestrator resolves the triggering transfer against the alert customer, preserving explicit subject and direction in coverage. Outgoing checks are safe for sender and internally owned transfers; recipient-only and unrelated/unresolved transactions receive explicit financial/graph abstention and useful policy/screening context. Required bank evidence includes attested transaction history, amount deviation, velocity and policy checks. The completed-with-missing-data job status remains distinct from successful evidence sufficiency. New report contexts capture source identifiers and canonical hashes at deterministic report commit. Historical integrity flags preserve original findings while blocking disposition.
+
+Institutionally approved entitlements in the central directory govern settings, connector and credential administration. Fixed-window PostgreSQL request budgets and bank-local concurrent job caps reuse the existing databases. Hosted advisory calls require explicit synthetic data classification and provider authorization. The demo has distinct bank connector key rings and retains earlier keys for transition. Remaining source isolation, operational and release work is tracked in [V1.1 remediation](V1_1_REMEDIATION.md).

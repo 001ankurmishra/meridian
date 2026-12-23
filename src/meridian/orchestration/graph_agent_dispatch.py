@@ -36,6 +36,7 @@ _GRAPH_AGENT_TOOL_CALLS = {
 @dataclass(frozen=True)
 class GraphAgentExecutionResult:
     """Internal execution result wrapping multiple graph outputs."""
+
     subgraph: SubgraphResult
     cycle: CycleResult
     chain: ChainDepthResult
@@ -55,6 +56,7 @@ def _execute_graph_agent(
     engine: Engine,
     account_id: uuid.UUID,
     max_hops: int,
+    relationship_hops: int = 4,
 ) -> GraphAgentExecutionResult:
     """Helper to execute the graph operations.
 
@@ -65,8 +67,10 @@ def _execute_graph_agent(
     """
     entity_id = get_entity_id_for_account(engine, account_id)
     subgraph = get_bounded_subgraph(engine, entity_id, max_hops)
-    cycle = compute_cycle_through_account(engine, account_id)
-    chain = compute_outbound_chain_depth(engine, account_id)
+    cycle = compute_cycle_through_account(
+        engine, account_id, max_hops=relationship_hops
+    )
+    chain = compute_outbound_chain_depth(engine, account_id, max_hops=relationship_hops)
     return GraphAgentExecutionResult(subgraph=subgraph, cycle=cycle, chain=chain)
 
 
@@ -76,6 +80,8 @@ def run_graph_agent(
     account_id: uuid.UUID,
     max_hops: int,
     agent_run_id: uuid.UUID | None = None,
+    *,
+    relationship_hops: int = 4,
 ) -> GraphAgentDispatchResult:
     """Dispatch the GraphAgent for an investigation.
 
@@ -97,6 +103,7 @@ def run_graph_agent(
         engine,
         account_id,
         max_hops,
+        relationship_hops,
         tool_calls=_GRAPH_AGENT_TOOL_CALLS,
         agent_run_id=agent_run_id,
     )

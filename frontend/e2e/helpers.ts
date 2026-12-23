@@ -1,5 +1,4 @@
 import { Page, expect } from "@playwright/test";
-import { execFileSync } from "node:child_process";
 import {
   seed,
   creation,
@@ -8,10 +7,10 @@ import {
 } from "../src/lib/contracts";
 export const origin = "http://127.0.0.1:13100";
 export const api = "http://127.0.0.1:18100/cases";
-export function auth(role = "senior_analyst") {
+export function auth(role = "investigator") {
   return { Authorization: "Bearer " + process.env[role] };
 }
-export async function login(page: Page, role = "senior_analyst") {
+export async function login(page: Page, role = "investigator") {
   await page.goto("/overview");
   await page.getByLabel("Login token").fill(process.env[role]!);
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -19,7 +18,6 @@ export async function login(page: Page, role = "senior_analyst") {
 }
 export async function createCase(
   page: Page,
-  assign = false,
   run = true,
   transaction = true,
 ) {
@@ -33,11 +31,6 @@ export async function createCase(
   });
   expect(response.status()).toBe(201);
   const { case_id: id } = creation.parse(await response.json());
-  if (assign)
-    execFileSync(process.env.TEST_PYTHON!, ["frontend/e2e/assign.py", id], {
-      cwd: "..",
-      env: { ...process.env, PYTHONPATH: "src" },
-    });
   if (run)
     expect(
       (

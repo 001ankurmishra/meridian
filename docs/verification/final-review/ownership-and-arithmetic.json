@@ -1,0 +1,50 @@
+{
+  "bank-a": {
+    "case": "d89811c2-e871-4713-838c-e7d26a4b2381",
+    "subject": "Alder Synthetic Supplier",
+    "sender": "Alder Synthetic Customer",
+    "recipient": "Alder Synthetic Supplier",
+    "amount": "18000.00",
+    "currency": "USD",
+    "history_days": 90,
+    "velocity_hours": 12,
+    "computations": {
+      "sender": {
+        "history_count": 4,
+        "mean": "250.0000000000000000",
+        "amount_multiple": "72",
+        "velocity_count": 6
+      },
+      "recipient": {
+        "history_count": 0,
+        "mean": null,
+        "amount_multiple": null,
+        "velocity_count": 0
+      }
+    }
+  },
+  "bank-b": {
+    "case": "55fe1cfe-36aa-4716-8b11-9d0c8ec4aab7",
+    "subject": "Birch Synthetic Contractor",
+    "sender": "Birch Synthetic Customer",
+    "recipient": "Birch Synthetic Contractor",
+    "amount": "67000.00",
+    "currency": "EUR",
+    "history_days": 180,
+    "velocity_hours": 48,
+    "computations": {
+      "sender": {
+        "history_count": 4,
+        "mean": "900.0000000000000000",
+        "amount_multiple": "74.44444444444444444444444444",
+        "velocity_count": 6
+      },
+      "recipient": {
+        "history_count": 0,
+        "mean": null,
+        "amount_multiple": null,
+        "velocity_count": 0
+      }
+    }
+  }
+}

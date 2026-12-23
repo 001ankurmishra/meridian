@@ -1,0 +1,200 @@
+# ruff: noqa: E501
+"""Authenticated bank-local status and persistent notification endpoints."""
+
+from typing import Any
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import text
+
+from meridian.api.imports import employee
+from meridian.identity.banks import BankContext
+from meridian.jobs import receipt
+
+router = APIRouter()
+
+
+def status(context: BankContext, job_id: UUID) -> dict[str, Any]:
+    with context.engine().connect() as conn:
+        row = (
+            conn.execute(
+                text(
+                    "SELECT * FROM investigation_jobs WHERE job_id=:id AND bank_id=:bank"
+                ),
+                {"id": job_id, "bank": context.bank_id},
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if row is None:
+            raise HTTPException(404, "Job not found")
+        return receipt(dict(row))
+
+
+@router.get("/jobs/{job_id}")
+def job(job_id: UUID, context: BankContext = Depends(employee)) -> Any:
+    return status(context, job_id)
+
+
+@router.get("/cases/{case_id}/jobs")
+def case_jobs(case_id: UUID, context: BankContext = Depends(employee)) -> Any:
+    with context.engine().connect() as conn:
+        if not conn.scalar(
+            text("SELECT 1 FROM cases WHERE case_id=:id"), {"id": case_id}
+        ):
+            raise HTTPException(404, "Case not found")
+        return [
+            receipt(dict(row))
+            for row in conn.execute(
+                text("""
+            SELECT * FROM investigation_jobs WHERE case_id=:id AND bank_id=:bank
+            ORDER BY created_at DESC
+        """),
+                {"id": case_id, "bank": context.bank_id},
+            ).mappings()
+        ]
+
+
+@router.get("/notifications")
+def notifications(context: BankContext = Depends(employee)) -> Any:
+    with context.engine().connect() as conn:
+        return [
+            dict(row)
+            for row in conn.execute(
+                text("""
+            SELECT j.job_id,j.case_id,j.status,j.identity_id,j.bank_id,n.created_at,
+              r.read_at FROM investigation_notifications n JOIN investigation_jobs j USING(job_id)
+            LEFT JOIN investigation_notification_reads r ON r.job_id=n.job_id AND r.employee_id=:employee
+            WHERE j.bank_id=:bank ORDER BY n.created_at DESC LIMIT 100
+        """),
+                {"employee": context.identity_id, "bank": context.bank_id},
+            ).mappings()
+        ]
+
+
+@router.post("/notifications/{job_id}/read")
+def mark_read(job_id: UUID, context: BankContext = Depends(employee)) -> Any:
+    with context.engine().begin() as conn:
+        if not conn.scalar(
+            text("""
+            SELECT 1 FROM investigation_notifications n JOIN investigation_jobs j USING(job_id)
+            WHERE n.job_id=:id AND j.bank_id=:bank
+        """),
+            {"id": job_id, "bank": context.bank_id},
+        ):
+            raise HTTPException(404, "Notification not found")
+        conn.execute(
+            text("""
+            INSERT INTO investigation_notification_reads(job_id,employee_id) VALUES (:id,:employee)
+            ON CONFLICT DO NOTHING
+        """),
+            {"id": job_id, "employee": context.identity_id},
+        )
+    return {"read": True}
+
+
+@router.get("/cases/{case_id}/reports")
+def report_versions(case_id: UUID, context: BankContext = Depends(employee)) -> Any:
+    with context.engine().connect() as conn:
+        if not conn.scalar(
+            text("SELECT 1 FROM cases WHERE case_id=:id"), {"id": case_id}
+        ):
+            raise HTTPException(404, "Case not found")
+        return [
+            dict(row)
+            for row in conn.execute(
+                text("""
+            SELECT r.investigation_run_id,r.status,r.started_at,r.completed_at,c.version AS configuration_version
+            FROM investigation_runs r LEFT JOIN investigation_configurations c USING(configuration_id)
+            WHERE r.case_id=:id AND r.status IN ('COMPLETE','INCOMPLETE_INSUFFICIENT_EVIDENCE')
+            ORDER BY r.started_at DESC,r.investigation_run_id
+        """),
+                {"id": case_id},
+            ).mappings()
+        ]
+
+
+@router.get("/cases/{case_id}/reports/{run_id}")
+def historical_report(
+    case_id: UUID, run_id: UUID, context: BankContext = Depends(employee)
+) -> Any:
+    from meridian.agents.report.report_assembly import assemble_report
+
+    with context.engine().connect() as conn:
+        exists = conn.scalar(
+            text("""
+            SELECT 1 FROM investigation_runs WHERE case_id=:case AND investigation_run_id=:run
+            AND status IN ('COMPLETE','INCOMPLETE_INSUFFICIENT_EVIDENCE')
+        """),
+            {"case": case_id, "run": run_id},
+        )
+    if not exists:
+        raise HTTPException(404, "Report not found")
+    return assemble_report(context.engine(), run_id)
+
+
+@router.post("/cases/{case_id}/reports/{run_id}/retry-narrative")
+def retry_narrative(
+    case_id: UUID, run_id: UUID, context: BankContext = Depends(employee)
+) -> Any:
+    """Retry the unavailable advisory narrative without starting another run."""
+    from meridian.copilot.narrative import generate_attempt
+
+    with context.engine().begin() as conn:
+        if not conn.scalar(
+            text("""
+            SELECT 1 FROM investigation_runs r JOIN investigation_report_context c
+            USING(investigation_run_id) WHERE r.case_id=:case AND r.investigation_run_id=:run
+            AND r.status IN ('COMPLETE','INCOMPLETE_INSUFFICIENT_EVIDENCE')
+        """),
+            {"case": case_id, "run": run_id},
+        ):
+            raise HTTPException(404, "Report not found")
+        return generate_attempt(conn, run_id, context.identity_id, retry=True)
+
+
+@router.get("/dashboard")
+def dashboard(context: BankContext = Depends(employee)) -> Any:
+    """Count current jobs and pre-queue legacy runs once per visible case."""
+    with context.engine().connect() as conn:
+        totals = dict(
+            conn.execute(
+                text("""
+            WITH latest AS (
+                SELECT DISTINCT ON (case_id) case_id,status FROM investigation_jobs
+                WHERE bank_id=:bank ORDER BY case_id,created_at DESC,job_id DESC
+            ), legacy AS (
+                SELECT DISTINCT ON (case_id) case_id,status FROM investigation_runs
+                ORDER BY case_id,started_at DESC NULLS LAST,investigation_run_id DESC
+            ), current_cases AS (
+                SELECT COALESCE(latest.status,legacy.status,'NOT_STARTED') AS status
+                FROM cases LEFT JOIN latest USING(case_id) LEFT JOIN legacy USING(case_id)
+                WHERE cases.deleted_at IS NULL
+            ) SELECT count(*) AS total,
+                count(*) FILTER (WHERE status='QUEUED') AS queued,
+                count(*) FILTER (WHERE status IN ('RUNNING','IN_PROGRESS')) AS running,
+                count(*) FILTER (WHERE status IN ('COMPLETED','COMPLETE')) AS completed,
+                count(*) FILTER (WHERE status IN ('COMPLETED_WITH_MISSING_DATA','INCOMPLETE_INSUFFICIENT_EVIDENCE')) AS partial,
+                count(*) FILTER (WHERE status='FAILED') AS failed,
+                count(*) FILTER (WHERE status='NOT_STARTED') AS not_started
+            FROM current_cases
+        """),
+                {"bank": context.bank_id},
+            )
+            .mappings()
+            .one()
+        )
+        recent = [
+            receipt(dict(row))
+            for row in conn.execute(
+                text("""
+            SELECT * FROM investigation_jobs WHERE bank_id=:bank ORDER BY created_at DESC LIMIT 5
+        """),
+                {"bank": context.bank_id},
+            ).mappings()
+        ]
+    return {
+        "totals": totals,
+        "recent": recent,
+        "notifications": notifications(context)[:5],
+    }

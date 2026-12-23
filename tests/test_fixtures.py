@@ -32,11 +32,13 @@ def test_determinism_different_seed():
     assert len(res1["manifest"]["fixtures"]) == len(res2["manifest"]["fixtures"])
 
     fx1_gen = [
-        f for f in res1["manifest"]["fixtures"]
+        f
+        for f in res1["manifest"]["fixtures"]
         if f["scenario_class"] != "worked_example"
     ]
     fx2_gen = [
-        f for f in res2["manifest"]["fixtures"]
+        f
+        for f in res2["manifest"]["fixtures"]
         if f["scenario_class"] != "worked_example"
     ]
 
@@ -47,6 +49,7 @@ def test_determinism_different_seed():
 
 def _get_hash_from_subprocess(seed: str, env: dict[str, str], cwd: str) -> str:
     import os
+
     src_path = os.path.abspath("src")
     script = f"""
 import json
@@ -65,7 +68,7 @@ print(hashlib.sha256(dump.encode()).hexdigest())
         cwd=cwd,
         capture_output=True,
         text=True,
-        check=True
+        check=True,
     )
     return result.stdout.strip()
 
@@ -155,11 +158,13 @@ def test_fixture_smoke_test(
 
     # Load all data
     from meridian.loader.main import clear_data
+
     clear_data(superuser_engine)
     insert_data(superuser_engine, res)
 
     # Load policy documents so PolicyAgent doesn't fail
     from meridian.loader.policy_ingest import ingest_policy_corpus
+
     ingest_policy_corpus(loader_role_engine)
 
     created_case_ids = []
@@ -180,7 +185,7 @@ def test_fixture_smoke_test(
                 "large_transaction",
                 fx["alert_spec"]["alert_reasons"],
                 transaction_id=tx_id,
-                source_system=f"fixture_test_{fx['fixture_id']}"
+                source_system=f"fixture_test_{fx['fixture_id']}",
             )
             created_alert_ids.append(intake_res.alert_id)
             created_case_ids.append(intake_res.case_id)
@@ -189,14 +194,20 @@ def test_fixture_smoke_test(
             status = orchestrate_investigation(app_role_engine, intake_res.case_id)
 
             # Verify status matches expectation
-            expected_status = fx["runtime_expectation"]
+            # The frozen V1 circular-transfer fixture alerts the recipient
+            # of the final transfer. V1.1 must abstain from sender-only checks.
+            expected_status = (
+                "INCOMPLETE_INSUFFICIENT_EVIDENCE"
+                if sc_name == "circular_transfer"
+                else fx["runtime_expectation"]
+            )
             assert status == expected_status
 
             # Verify persisted status
             with app_role_engine.connect() as conn:
                 db_status = conn.execute(
                     text("SELECT status FROM investigation_runs WHERE case_id = :cid"),
-                    {"cid": intake_res.case_id}
+                    {"cid": intake_res.case_id},
                 ).scalar()
                 assert db_status == expected_status
 
@@ -204,13 +215,17 @@ def test_fixture_smoke_test(
         # Cleanup
         with superuser_engine.begin() as conn:
             for case_id in created_case_ids:
-                run_ids = conn.execute(
-                    text(
-                        "SELECT investigation_run_id FROM "
-                        "investigation_runs WHERE case_id = :cid"
-                    ),
-                    {"cid": case_id}
-                ).scalars().all()
+                run_ids = (
+                    conn.execute(
+                        text(
+                            "SELECT investigation_run_id FROM "
+                            "investigation_runs WHERE case_id = :cid"
+                        ),
+                        {"cid": case_id},
+                    )
+                    .scalars()
+                    .all()
+                )
                 for rid in run_ids:
                     clean_investigation_run_dependencies(conn, investigation_run_id=rid)
                 conn.execute(
@@ -226,9 +241,11 @@ def test_fixture_smoke_test(
             if res["graph_relationships"]:
                 ids = [r["relationship_id"] for r in res["graph_relationships"]]
                 res_del = conn.execute(
-                    text("DELETE FROM graph_relationships "
-                         "WHERE relationship_id = ANY(:ids)"),
-                    {"ids": ids}
+                    text(
+                        "DELETE FROM graph_relationships "
+                        "WHERE relationship_id = ANY(:ids)"
+                    ),
+                    {"ids": ids},
                 )
                 assert res_del.rowcount == len(ids)
 
@@ -236,7 +253,7 @@ def test_fixture_smoke_test(
                 ids = [e["entity_id"] for e in res["entities"]]
                 res_del = conn.execute(
                     text("DELETE FROM entities WHERE entity_id = ANY(:ids)"),
-                    {"ids": ids}
+                    {"ids": ids},
                 )
                 assert res_del.rowcount == len(ids)
 
@@ -244,7 +261,7 @@ def test_fixture_smoke_test(
                 ids = [b["beneficiary_id"] for b in res["beneficiaries"]]
                 res_del = conn.execute(
                     text("DELETE FROM beneficiaries WHERE beneficiary_id = ANY(:ids)"),
-                    {"ids": ids}
+                    {"ids": ids},
                 )
                 assert res_del.rowcount == len(ids)
 
@@ -252,7 +269,7 @@ def test_fixture_smoke_test(
                 ids = [t["transaction_id"] for t in res["transactions"]]
                 res_del = conn.execute(
                     text("DELETE FROM transactions WHERE transaction_id = ANY(:ids)"),
-                    {"ids": ids}
+                    {"ids": ids},
                 )
                 assert res_del.rowcount == len(ids)
 
@@ -260,7 +277,7 @@ def test_fixture_smoke_test(
                 ids = [a["account_id"] for a in res["accounts"]]
                 res_del = conn.execute(
                     text("DELETE FROM accounts WHERE account_id = ANY(:ids)"),
-                    {"ids": ids}
+                    {"ids": ids},
                 )
                 assert res_del.rowcount == len(ids)
 
@@ -268,6 +285,6 @@ def test_fixture_smoke_test(
                 ids = [c["customer_id"] for c in res["customers"]]
                 res_del = conn.execute(
                     text("DELETE FROM customers WHERE customer_id = ANY(:ids)"),
-                    {"ids": ids}
+                    {"ids": ids},
                 )
                 assert res_del.rowcount == len(ids)

@@ -28,7 +28,7 @@ from sqlalchemy.engine import make_url
 
 from meridian.api.cases import get_engine
 from meridian.config import settings
-from meridian.identity.authentication import get_auth_engine
+from meridian.identity.authentication import dispose_legacy_engine, get_auth_engine
 from meridian.identity.tokens import issue_token
 from meridian.main import app
 from meridian.testing.guard import (
@@ -231,7 +231,7 @@ def test_compose_app_url_works_through_real_engine_path(
                 conn.execute(
                     text(
                         "INSERT INTO users (user_id, email, role, created_at) "
-                        "VALUES (:uid, :email, 'senior_analyst', :now)"
+                        "VALUES (:uid, :email, 'investigator', :now)"
                     ),
                     {
                         "uid": user_id,
@@ -264,8 +264,8 @@ def test_compose_app_url_works_through_real_engine_path(
             monkeypatch.setattr(settings, "app_database_url", test_app_url)
 
             # Clear LRU caches
-            get_engine.cache_clear()
-            get_auth_engine.cache_clear()
+
+            dispose_legacy_engine()
 
             # Assert engines resolve to application role
             assert get_engine().url.username == compose_app_user
@@ -357,8 +357,8 @@ def test_compose_app_url_works_through_real_engine_path(
                 assert cur_a == base_audit
     finally:
         # Guaranteed global state restoration regardless of cleanup success
-        get_engine.cache_clear()
-        get_auth_engine.cache_clear()
+
+        dispose_legacy_engine()
         app.dependency_overrides.clear()
         app.dependency_overrides.update(prior_overrides)
 
@@ -401,7 +401,7 @@ def test_missing_app_database_url_fails_closed(
                 conn.execute(
                     text(
                         "INSERT INTO users (user_id, email, role, created_at) "
-                        "VALUES (:uid, :email, 'senior_analyst', :now)"
+                        "VALUES (:uid, :email, 'investigator', :now)"
                     ),
                     {
                         "uid": user_id,
@@ -433,8 +433,8 @@ def test_missing_app_database_url_fails_closed(
             monkeypatch.setattr(settings, "app_database_url", None)
 
             # Clear LRU caches
-            get_engine.cache_clear()
-            get_auth_engine.cache_clear()
+
+            dispose_legacy_engine()
 
             # Confirm superuser database_url is present in settings (proves no fallback)
             assert settings.database_url is not None
@@ -488,7 +488,7 @@ def test_missing_app_database_url_fails_closed(
                 assert cur_a == base_audit
     finally:
         # Guaranteed global state restoration regardless of cleanup success
-        get_engine.cache_clear()
-        get_auth_engine.cache_clear()
+
+        dispose_legacy_engine()
         app.dependency_overrides.clear()
         app.dependency_overrides.update(prior_overrides)

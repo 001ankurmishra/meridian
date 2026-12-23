@@ -6,13 +6,36 @@ Provision separate bank databases with a common migration history and a central 
 
 **Read every coding session?** Yes, for any change touching data.
 
-**Status of this document:** Describes the implemented PostgreSQL schema through Alembic migration `c832e05a1201` (13 linear revisions). Keep this file in sync with migrations — divergence is a documentation defect (`CLAUDE.md` §9).
+**Status of this document:** Describes the implemented PostgreSQL schema through Alembic migration `b709c1202217`. Keep this file in sync with migrations — divergence is a documentation defect (`CLAUDE.md` §9).
 
 ---
 
+## Central directory schema (T03/T04)
+
+The directory lives in `meridian_demo_directory`, separately from each
+bank's Alembic-managed schema. The maintenance provisioner creates its tables
+repeatably. They contain no customer, transaction, investigation or policy rows.
+
+| Table | Primary key and important fields |
+|---|---|
+| banks | bank_id; display_name; unique database_name |
+| bank_memberships | identity_id UUID; bank_id FK; unique email/identity label; kind employee/integration; is_verified; is_active |
+| identity_sessions | session_id UUID; identity_id FK; unique token_hash; expires_at; revoked_at |
+| employee_credentials | identity_id FK/PK; salted password hash; encrypted MFA secret; last TOTP counter; invite hash/expiry; enrolled; failures; locked_until |
+| oidc_subjects | issuer + subject PK; identity_id FK |
+| oidc_attempts | state_hash PK; bank_id FK; nonce; PKCE verifier; expires_at |
+| identity_audit_events | event_id UUID; identity_id; action; actor_id; occurred_at; append-only runtime grant |
+
+Credentials and opaque session hashes are separate from bank-local users.
+The directory runtime can read these tables and make limited authentication
+updates. Maintenance alone can add bank memberships and provider subject
+bindings or deactivate employees. Bank scoped runtime roles cannot connect to
+the directory or the other bank. Each bank uses the same migration history
+and maintains its own investigation/evidence/audit rows.
+
 ## 1. Design Principles
 
-- **PostgreSQL only** for the MVP/Phase 2 — structured data, graph edges (adjacency-list tables), and vector embeddings (pgvector) all live in one instance. See ADR-0002.
+- **PostgreSQL only** for the MVP/Phase 2 — structured data, graph edges (adjacency-list tables), and vector embeddings (pgvector) live within each bank-specific database in the local PostgreSQL cluster. See ADR-0002.
 - **Source vs. derived vs. AI-generated vs. human-generated data is explicit** — see §3. AI-generated data never overwrites authoritative source records.
 - **Every table has provenance** — `created_at`, `created_by` (system/agent/human identifier), and where relevant `source` (e.g., "AMLSim import", "synthetic generator v1", "TransactionAgent run #123").
 - **Soft deletion** is used for anything with compliance/audit relevance (cases, evidence, findings, documents); hard deletes are reserved for genuinely transient data (e.g., cache-like tables, if any).
@@ -31,7 +54,7 @@ investigation_runs ──< evidence ──< findings ──< recommendations
 documents ──< document_chunks (RAG corpus)
 investigation_runs, agent_runs, cases, review decisions ──< audit_events (append-only)
 risk_signals references transactions/customers/investigation_runs
-users/roles support RBAC across cases and agent-run authorization
+users identify employees for bank-local audit and Investigator access
 ```
 
 ---
@@ -142,7 +165,7 @@ Deferred until entity-resolution / shared-device signals are implemented (`docs/
 | `case_id` | UUID PK | |
 | `alert_id` | UUID FK → alerts | |
 | `status` | text | OPEN / IN_REVIEW / ESCALATED / CLOSED_APPROVED / CLOSED_REJECTED / CLOSED_MORE_INFO |
-| `assigned_analyst_id` | UUID FK → users, nullable | no assignment write mechanism exists, but it is read and enforced for analyst case visibility and human decisions |
+| `assigned_analyst_id` | UUID FK → users, nullable | historical assignment reference; current bank visibility and review actions are independent of assignment |
 | `opened_at` | timestamptz | |
 | `closed_at` | timestamptz, nullable | represents the current review/decision-cycle closure timestamp; cleared if re-opened/escalated |
 | `deleted_at` | timestamptz, nullable | soft delete |
@@ -263,12 +286,13 @@ In the MVP, recommendations are authored deterministically by the F2 authoring s
 
 No `UPDATE`/`DELETE` permitted on this table at the application-role level; enforced via DB grants in migration `6a92f1f7c7e8`.
 
-### 4.18 `users` / `roles` (RBAC)
+### 4.18 `users` (bank-local employees)
 | `users` | Notes |
 |---|---|
 | `user_id` UUID PK | |
 | `email` text | |
-| `role` text | analyst / senior_analyst / compliance_manager / admin |
+| `role` text | investigator (CHECK constraint) |
+| `legacy_role` text, nullable | Previous app role retained by migration for provenance |
 | `is_active` boolean NOT NULL DEFAULT true | Deactivation denies token issuance and verification |
 | `created_at` timestamptz | |
 
@@ -276,7 +300,7 @@ The runtime application role has SELECT-only access to `users` and `api_tokens`;
 identity mutations require the privileged maintenance connection. Lifecycle audit
 events have null `case_id` and identify the authenticated database principal.
 
-Fine-grained permission mapping (which role can approve/escalate/close) documented in `docs/SECURITY.md` §"Authorization Model."
+All active verified investigators within the bank share cases. The historical assignment FK remains for data compatibility; permission checks no longer use it. Migration preserves existing case, evidence and audit IDs.
 
 ### 4.19 `api_tokens`
 | Column | Type | Notes |
@@ -372,6 +396,43 @@ Authoritative Outcome & Invariants:
 
 ---
 
+### 4.22 Bank-local intake and mapping (T05/T06)
+
+Migration [a528ad130205](../alembic/versions/a528ad130205_common_intake.py)
+follows f31a6cfc2204 in the common Alembic history. It adds four bank-local
+tables. The central directory schema is unchanged.
+
+| Table | Important fields and constraints |
+|---|---|
+| intake_records | PK (kind, external_id); unique (kind, internal_id UUID); canonical JSONB, missing JSONB array, first_source, imported_at timestamptz. The kind selects the corresponding existing financial table. |
+| intake_batches | batch_id UUID PK; employee_id FK users; source filename/reference, format, SHA-256 digest, headers and staged rows JSONB; selected kind, mapping and name; validation JSONB with review receipt; template_id FK; summary JSONB, created_at, completed_at. |
+| intake_occurrences | PK (batch_id, row_number); FK batch_id and composite FK (kind, external_id) to intake_records; raw JSONB containing the original source row including unmapped columns. |
+| intake_templates | template_id UUID PK; name, format, kind, version; unique (name, format, kind, version); headers and mapping JSONB (canonical field to source column); confirmed_by FK users; created_at and updated_at. Each changed mapping is a new immutable version. |
+
+Intake records and occurrences are append-only by runtime grants. The app can
+insert and update batches, and insert and read immutable mapping versions.
+Successful batches clear the staging row array after recording each source
+occurrence. Canonical records, captured missing fields and the original
+row/filename/digest remain traceable after normalization and on replay.
+Unconfirmed batches remain staged and are private to their uploader.
+Completed import history and templates are shared within the bank.
+
+The existing tables remain canonical. Financial values use numeric(18,2)
+and Python Decimal without silent rounding. Customer/account links and
+alert customer links require prior mapped records. Transaction account links
+and alert transaction links can be null with explicit recorded gaps.
+Conflicting canonical values for an existing external ID are rejected.
+The case and new alert are committed in the same transaction as the
+external mapping; one imported alert reference resolves to a single case.
+Existing T02 demo fixture references are registered using their existing UUIDs.
+
+The scoped runtime role has EXECUTE on the fixed
+insert_intake_source(text, uuid, jsonb) security-definer function, with PUBLIC
+execute revoked and a fixed search path. It inserts only into customers,
+accounts, transactions and their deterministically derived graph rows.
+Direct source-table INSERT/UPDATE/DELETE grants remain unchanged. The
+existing alert and case tables use their established INSERT grants.
+
 ## 5. Denormalization Notes
 
 `entities` intentionally denormalizes a lightweight pointer table over `customers`/`accounts`/`beneficiaries`/`devices` so `graph_relationships` has a single node type to reference rather than a polymorphic mess spread across multiple relationship tables. This trades some referential-integrity strictness (application-enforced FK rather than DB-enforced) for a materially simpler graph query surface. **ASSUMPTION**: acceptable given synthetic-data integrity is fully controlled by our own generators.
@@ -397,3 +458,53 @@ See `docs/SECURITY.md` §"Data Retention & Redaction" for the authoritative poli
 ## 8. Related Documents
 
 `docs/ARCHITECTURE.md` (which module owns which table), `docs/SECURITY.md` (authorization + redaction), `docs/DATA_AND_DATASET_STRATEGY.md` (how these tables get populated), `docs/DECISIONS.md` ADR-0002 (why PostgreSQL over a separate graph DB).
+
+## T07/T08 integration and retrieval additions
+
+At T08 the bank migration head was `b709c1202210`. The directory provisioner creates `integration_credentials` separately from Alembic. It stores `credential_id` (UUID), `identity_id` (verified integration membership FK), `created_by` (authorizing employee membership FK), unique SHA-256 `token_hash`, `scopes`, `created_at` and `revoked_at`. Directory audit events record issuance, rotation and revocation with the employee actor.
+
+| Migration | Bank-local changes |
+|---|---|
+| b709c1202208 | `intake_batches.integration_id`; `bank_connector` (single configuration row, encrypted secret, configuring employee); `investigation_coverage` (run FK and immutable terminal JSON coverage); restricted `reconcile_intake_links()` function |
+| b709c1202209 | `investigation_runs.supersedes_run_id` self-FK for intentional follow-up lineage |
+| b709c1202210 | Nullable customer relationships on alerts and accounts for pending API/retrieved records; restricted `reconcile_intake_customers()` function |
+
+The bank application role has SELECT/INSERT privileges for coverage and SELECT/INSERT/UPDATE for connector settings. The runtime role uses the existing restricted alert/case insert grants and the narrowly scoped SECURITY DEFINER financial-source insert and relationship reconciliation functions. The latter resolve only registry-backed external references; an alert transaction link requires customer ownership. The bank-local intake advisory transaction lock serializes inserts, deduplication and link resolution. The registry's original canonical data and warnings, occurrence rows and existing reports remain traceable, with current relationship state exposed separately. Reconciliation derives graph links from account ownership and transaction links. Downgrading the nullable relationship migration requires resolving pending customer records first, and should be attempted only on disposable data.
+
+Coverage describes the observed customer snapshot, transaction availability/source, requested history interval, sources and counts available before/after, retrieval events, attested coverage and missing intervals, limitations and check outcomes. Each explicit follow-up has its own coverage and evidence, retaining the predecessor's run ID. No global financial identifiers or cross-bank foreign keys are introduced.
+
+
+## T09/T10 — versioned bank settings and background jobs
+
+All tables are created independently in each bank database. No central bank financial or policy table is introduced.
+
+| Relation | Material columns and constraints |
+|---|---|
+| `investigation_configurations` | UUID PK, unique positive version, JSONB parameters, created_at, employee_id, active; partial unique index allows one active version. Version 1 is the inherited default. |
+| `policy_management` | document_id PK/FK, category, active, creating employee UUID, created_at, immutable ordered chunk hashes. Seeded policies without an activation row are active by default. |
+| `investigation_runs` | configuration_id FK, policy_document_ids UUID array, job_id FK, existing supersedes_run_id. Historical pre-T09 runs may have null lineage. |
+| `investigation_jobs` | job_id PK, case_id FK, verified bank_id, identity_id, identity_kind, session_id, authorized_by, configuration_id FK, policy_document_ids, status, stage, attempt_count, created/available/started/completed timestamps, failure_code, run_id FK. Partial unique index by case for queued/running jobs. |
+| `investigation_job_attempts` | composite PK (job_id, attempt), started/completed timestamps, outcome. |
+| `investigation_notifications` | job_id PK/FK, created_at; one per terminal job. |
+| `investigation_notification_reads` | (job_id, employee_id) PK, read_at. |
+
+Migrations are `b709c1202211` (configuration/policy metadata), `b709c1202212` (jobs/attempts/notifications/lineage), `b709c1202213` (controlled policy ingestion), and `b709c1202214` (freeze the original default configuration as explicit persisted values). The scoped runtime role may insert version and job records, update only the activation flag of version metadata, and execute `ingest_synthetic_policy` to insert bounded synthetic documents and embeddings. Direct policy document/chunk INSERT, UPDATE and DELETE remain denied. Existing report, source and audit rows survive upgrade. Legacy runs retain their original records without inferred configuration IDs.
+
+
+## T11 report snapshots and narrative attempts
+
+Migration `b709c1202215` introduces two bank-local append-only tables. The bank runtime has SELECT and INSERT privileges only on both.
+
+| Table | Key | Purpose |
+|---|---|---|
+| investigation_report_context | investigation_run_id (FK) | JSONB alert, cited transactions and graph relationships, job actor and agent timestamps captured at run completion, with creation time |
+| investigation_narratives | investigation_run_id + attempt | JSONB validated result or failure status, model and prompt version, package hash, evidence references, limitations, actor ID and creation time |
+
+The first context is preserved on worker recovery. Only unavailable narratives may acquire another attempt, and prior attempts remain recorded. Report retrieval returns the latest narrative alongside the immutable deterministic report context. Older runs retain their original reports and have no automatic retrospective snapshot.
+
+
+## V1.1 subject and evidence integrity
+
+`b709c1202216` records a `subject_integrity_issue` with original status and warning on legacy affected investigations. `b709c1202217` records `evidence_integrity_issue` for historical bank reports missing mandatory coverage. Affected current run/job status is incomplete. Findings, original evidence, advisory narrative and historical coverage remain retained. New version 2 report contexts capture bank/job, alert subject and direction, published configuration/policy selection, source record identifiers, ingestion timestamps and hashes. See [remediation tracker](V1_1_REMEDIATION.md).
+
+The directory provisioner adds bank-local employee `bank_entitlements`, a one-time synthetic `entitlement_bootstrap` marker, `bank_data_governance`, atomic `rate_buckets` and finite `integration_credentials.expires_at`. Audit event `bank_id` and `details` store attribution and change history. Runtime can read entitlements and governance and charge rate counters, while maintenance owns approval and retention.

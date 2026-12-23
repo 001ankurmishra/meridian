@@ -1,12 +1,14 @@
+# ruff: noqa: E501
 """TransactionAgent dispatch slice."""
 
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
 from meridian.agents.transaction.amount_deviation import (
     AmountDeviationResult,
+    AmountDeviationUnknown,
     compute_amount_deviation,
 )
 from meridian.agents.transaction.beneficiary_age import (
@@ -17,6 +19,7 @@ from meridian.agents.transaction.transaction_velocity import (
     TransactionVelocityComputed,
     compute_transaction_velocity,
 )
+from meridian.configuration import Parameters
 from meridian.orchestration.agent_run_tracking import record_agent_run
 
 # Coarse, per-agent-run tool-call summary for TransactionAgent (F9).
@@ -47,16 +50,50 @@ class TransactionAgentDispatchResult:
 
 
 def _run_all_transaction_computations(
-    engine: Engine, transaction_id: uuid.UUID
+    engine: Engine, transaction_id: uuid.UUID, parameters: Parameters | None = None
 ) -> tuple[
     AmountDeviationResult,
     TransactionVelocityComputed | None,
     BeneficiaryAgeResult | None,
 ]:
     # Amount deviation must execute first and preserve its current behavior
-    amt_result = compute_amount_deviation(engine, transaction_id)
-    vel_result = compute_transaction_velocity(engine, transaction_id)
-    ben_result = compute_beneficiary_age(engine, transaction_id)
+    if parameters is None:
+        return (
+            compute_amount_deviation(engine, transaction_id),
+            compute_transaction_velocity(engine, transaction_id),
+            compute_beneficiary_age(engine, transaction_id),
+        )
+    checks = parameters.enabled_checks
+    if "amount deviation" in checks:
+        amt_result = compute_amount_deviation(
+            engine,
+            transaction_id,
+            history_days=parameters.history_days,
+            minimum_history_transactions=parameters.minimum_history_transactions,
+        )
+    else:
+        with engine.connect() as conn:
+            account = conn.scalar(
+                text(
+                    "SELECT source_account_id FROM transactions WHERE transaction_id=:id"
+                ),
+                {"id": transaction_id},
+            )
+        amt_result = AmountDeviationUnknown(
+            transaction_id, account, "Disabled by configuration"
+        )
+    vel_result = (
+        compute_transaction_velocity(
+            engine, transaction_id, window_hours=parameters.velocity_hours
+        )
+        if "transaction velocity" in checks
+        else None
+    )
+    ben_result = (
+        compute_beneficiary_age(engine, transaction_id)
+        if "beneficiary age" in checks
+        else None
+    )
     return amt_result, vel_result, ben_result
 
 
@@ -65,6 +102,8 @@ def run_transaction_agent(
     investigation_run_id: uuid.UUID,
     transaction_id: uuid.UUID,
     agent_run_id: uuid.UUID | None = None,
+    *,
+    parameters: Parameters | None = None,
 ) -> TransactionAgentDispatchResult:
     """Run the TransactionAgent (compute_amount_deviation).
 
@@ -84,7 +123,10 @@ def run_transaction_agent(
         _run_all_transaction_computations,
         engine,
         transaction_id,
-        tool_calls=_TRANSACTION_AGENT_TOOL_CALLS,
+        parameters,
+        tool_calls=_TRANSACTION_AGENT_TOOL_CALLS
+        if parameters is None
+        else {"tool": "sql_query", "configuration": parameters.model_dump()},
         agent_run_id=agent_run_id,
     )
 

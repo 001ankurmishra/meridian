@@ -5,11 +5,17 @@ Manages agent dispatch sequence, evidence evaluation, and investigation lifecycl
 # ruff: noqa: E501
 
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timezone
+from typing import Any
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 
-from meridian.agents.graph.structure_signals import ChainDepthComputed, CycleFound
+from meridian.agents.graph.structure_signals import (
+    ChainDepthComputed,
+    CycleFound,
+    CycleNotFound,
+)
 from meridian.agents.policy.policy_agent import PolicyEvidenceFound
 from meridian.agents.report.authoring import author_investigation_records
 from meridian.agents.report.outcome import (
@@ -19,21 +25,32 @@ from meridian.agents.report.outcome import (
     SanctionsOutcome,
     TransactionOutcome,
 )
+from meridian.agents.sanctions.types import ScreeningOutcome
 from meridian.agents.transaction.amount_deviation import (
     AmountDeviationComputed,
     AmountDeviationUnknown,
 )
 from meridian.agents.transaction.beneficiary_age import BeneficiaryAgeComputed
 from meridian.agents.transaction.transaction_velocity import TransactionVelocityComputed
+from meridian.audit.audit_events import record_audit_event
+from meridian.configuration import Parameters, configuration, policy_selection
+from meridian.copilot.narrative import capture_context
+from meridian.identity.banks import BankContext
+from meridian.intake.service import encode
 from meridian.orchestration.errors import InvestigationError
 from meridian.orchestration.graph_agent_dispatch import run_graph_agent
-from meridian.orchestration.investigation_run import create_investigation_run
+from meridian.orchestration.investigation_run import (
+    assert_attempt,
+    create_investigation_run,
+)
 from meridian.orchestration.policy_agent_dispatch import run_policy_agent
 from meridian.orchestration.sanctions_agent_dispatch import (
     SanctionsDispatchError,
     run_sanctions_agent,
 )
 from meridian.orchestration.transaction_agent_dispatch import run_transaction_agent
+from meridian.retrieval.service import retrieve_for_case
+from meridian.retrieval.subject import resolve_subject, subject_limitation
 from meridian.risk_engine.risk_signals import (
     compute_beneficiary_age_risk_score,
     compute_chain_risk_score,
@@ -44,7 +61,32 @@ from meridian.risk_engine.risk_signals import (
 )
 
 
-def orchestrate_investigation(engine: Engine, case_id: uuid.UUID) -> str:
+def persist_coverage(
+    conn: Connection, run_id: uuid.UUID, coverage: dict[str, Any] | None
+) -> None:
+    if coverage is not None:
+        conn.execute(
+            text(
+                "INSERT INTO investigation_coverage(investigation_run_id,coverage) VALUES (:id,CAST(:coverage AS jsonb))"
+            ),
+            {"id": run_id, "coverage": encode(coverage)},
+        )
+
+
+def orchestrate_investigation(
+    engine: Engine,
+    case_id: uuid.UUID,
+    actor_user_id: uuid.UUID | None = None,
+    *,
+    bank_context: BankContext | None = None,
+    authorized_by: uuid.UUID | None = None,
+    allow_followup: bool = False,
+    configuration_id: uuid.UUID | None = None,
+    policy_document_ids: list[uuid.UUID] | None = None,
+    job_id: uuid.UUID | None = None,
+    job_attempt: int | None = None,
+    progress: Callable[[str], None] = lambda stage: None,
+) -> str:
     """Execute the locked F2 investigation orchestration workflow.
 
     Args:
@@ -78,10 +120,91 @@ def orchestrate_investigation(engine: Engine, case_id: uuid.UUID) -> str:
         ).fetchone()
         if not alert_row:
             raise InvestigationError(f"Alert {case_row.alert_id} not found.")
+        subject = resolve_subject(conn, case_id)
 
-    # Step 4.2 - Create investigation run
-    inv_run = create_investigation_run(engine, case_id)
+    # Bank jobs pin settings and the policy selection at admission.
+    parameters = None
+    if bank_context is not None:
+        with engine.connect() as conn:
+            config = configuration(conn, configuration_id)
+            configuration_id = config["configuration_id"]
+            parameters = Parameters.model_validate(config["parameters"])
+            if policy_document_ids is None:
+                policy_document_ids = policy_selection(conn, parameters)
+    checks = (
+        Parameters().enabled_checks if parameters is None else parameters.enabled_checks
+    )
+    if bank_context is not None:
+        inv_run = create_investigation_run(
+            engine,
+            case_id,
+            actor_user_id,
+            allow_followup=allow_followup,
+            configuration_id=configuration_id,
+            policy_document_ids=policy_document_ids,
+            job_id=job_id,
+            job_attempt=job_attempt,
+        )
+    elif allow_followup:
+        inv_run = create_investigation_run(
+            engine, case_id, actor_user_id, allow_followup=True
+        )
+    else:
+        inv_run = create_investigation_run(engine, case_id, actor_user_id)
     inv_id = inv_run.investigation_run_id
+
+    coverage = None
+    if bank_context is not None:
+        try:
+            progress("Retrieving bank data")
+            coverage = retrieve_for_case(
+                bank_context,
+                case_id,
+                authorized_by,
+                history_days=parameters.history_days if parameters else 90,
+                progress=progress,
+            )
+            subject = coverage["subject"]
+            with engine.begin() as conn:
+                if bank_context.kind == "integration":
+                    record_audit_event(
+                        conn,
+                        case_id=case_id,
+                        actor_type="system",
+                        actor_id=str(bank_context.identity_id),
+                        action="INVESTIGATION_STARTED",
+                        input_summary={"credential_id": str(bank_context.session_id)},
+                        output_summary={},
+                        occurred_at=datetime.now(timezone.utc),
+                        investigation_run_id=inv_id,
+                    )
+                alert_row = conn.execute(
+                    text(
+                        "SELECT customer_id,transaction_id,alert_type FROM alerts WHERE alert_id=:aid"
+                    ),
+                    {"aid": case_row.alert_id},
+                ).one()
+        except Exception:
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "UPDATE investigation_runs SET status='FAILED',completed_at=now() WHERE investigation_run_id=:id"
+                    ),
+                    {"id": inv_id},
+                )
+            raise
+
+    if coverage is None:
+        coverage = {
+            "subject": subject,
+            "transaction_available": subject["linked"],
+            "history": None,
+            "events": [],
+            "limitations": []
+            if subject["outgoing_checks_supported"]
+            else [subject_limitation(subject)],
+            "skipped_checks": [],
+        }
 
     has_tx_evidence = False
     has_policy_evidence = False
@@ -95,11 +218,29 @@ def orchestrate_investigation(engine: Engine, case_id: uuid.UUID) -> str:
     # Step 4.3 - Agent Dispatch
 
     # 1. TransactionAgent
-    if alert_row.transaction_id is not None:
+    progress("Analysing transactions")
+    if (
+        any(
+            c in checks
+            for c in (
+                "amount deviation",
+                "transaction velocity",
+                "beneficiary age",
+                "graph analysis",
+            )
+        )
+        and subject["outgoing_checks_supported"]
+        and alert_row.transaction_id is not None
+        and (coverage is None or coverage["transaction_available"])
+    ):
         try:
             agent_run_id = uuid.uuid4()
             dispatch_result = run_transaction_agent(
-                engine, inv_id, alert_row.transaction_id, agent_run_id=agent_run_id
+                engine,
+                inv_id,
+                alert_row.transaction_id,
+                agent_run_id=agent_run_id,
+                **({"parameters": parameters} if parameters is not None else {}),
             )
             tx_result = dispatch_result.result
             if isinstance(tx_result, AmountDeviationComputed):
@@ -114,15 +255,23 @@ def orchestrate_investigation(engine: Engine, case_id: uuid.UUID) -> str:
             fatal_error = e
 
     # 2. GraphAgent
-    if isinstance(tx_result, (AmountDeviationComputed, AmountDeviationUnknown)):
+    progress("Analysing relationships")
+    if "graph analysis" in checks and isinstance(
+        tx_result, (AmountDeviationComputed, AmountDeviationUnknown)
+    ):
         try:
             agent_run_id = uuid.uuid4()
             graph_dispatch_result = run_graph_agent(
                 engine,
                 inv_id,
                 tx_result.source_account_id,
-                max_hops=3,
+                max_hops=parameters.graph_hops if parameters else 3,
                 agent_run_id=agent_run_id,
+                **(
+                    {"relationship_hops": parameters.relationship_hops}
+                    if parameters
+                    else {}
+                ),
             )
             graph_outcome = GraphOutcome(
                 result=graph_dispatch_result.result,
@@ -135,23 +284,36 @@ def orchestrate_investigation(engine: Engine, case_id: uuid.UUID) -> str:
                 fatal_error = e
 
     # 3. PolicyAgent
-    try:
-        agent_run_id = uuid.uuid4()
-        policy_dispatch_result = run_policy_agent(
-            engine, inv_id, alert_row.alert_type, agent_run_id=agent_run_id
-        )
-        if isinstance(policy_dispatch_result, PolicyEvidenceFound):
-            has_policy_evidence = True
-        policy_outcome = PolicyOutcome(
-            result=policy_dispatch_result, agent_run_id=agent_run_id
-        )
-    except Exception as e:
-        if fatal_error is None:
-            fatal_error = e
+    progress("Retrieving policies")
+    if "policy retrieval" in checks:
+        try:
+            agent_run_id = uuid.uuid4()
+            if parameters is None:
+                policy_dispatch_result = run_policy_agent(
+                    engine, inv_id, alert_row.alert_type, agent_run_id=agent_run_id
+                )
+            else:
+                policy_dispatch_result = run_policy_agent(
+                    engine,
+                    inv_id,
+                    alert_row.alert_type,
+                    agent_run_id=agent_run_id,
+                    document_ids=policy_document_ids,
+                    top_k=parameters.policy_top_k,
+                )
+            if isinstance(policy_dispatch_result, PolicyEvidenceFound):
+                has_policy_evidence = True
+            policy_outcome = PolicyOutcome(
+                result=policy_dispatch_result, agent_run_id=agent_run_id
+            )
+        except Exception as e:
+            if fatal_error is None:
+                fatal_error = e
 
     # 4. SanctionsAgent
     sanctions_outcome: SanctionsOutcome | None = None
-    if alert_row.customer_id is not None:
+    progress("Screening watchlists")
+    if "watchlist screening" in checks and alert_row.customer_id is not None:
         sanctions_agent_run_id = uuid.uuid4()
         try:
             sanctions_dispatch_result = run_sanctions_agent(
@@ -159,6 +321,14 @@ def orchestrate_investigation(engine: Engine, case_id: uuid.UUID) -> str:
                 inv_id,
                 alert_row.customer_id,
                 agent_run_id=sanctions_agent_run_id,
+                **(
+                    {
+                        "watchlist_name": parameters.watchlist_name,
+                        "watchlist_version": parameters.watchlist_version,
+                    }
+                    if parameters
+                    else {}
+                ),
             )
             sanctions_outcome = SanctionsOutcome(
                 result=sanctions_dispatch_result.result,
@@ -178,9 +348,58 @@ def orchestrate_investigation(engine: Engine, case_id: uuid.UUID) -> str:
             if fatal_error is None:
                 fatal_error = e
 
+    if coverage is not None:
+        computed = {
+            "amount deviation": isinstance(tx_result, AmountDeviationComputed),
+            "transaction velocity": tx_outcome is not None
+            and tx_outcome.velocity_result is not None,
+            "beneficiary age": tx_outcome is not None
+            and isinstance(tx_outcome.beneficiary_age_result, BeneficiaryAgeComputed),
+            "graph analysis": graph_outcome is not None
+            and not graph_outcome.result.truncated
+            and isinstance(graph_outcome.cycle_result, (CycleFound, CycleNotFound))
+            and isinstance(graph_outcome.chain_result, ChainDepthComputed),
+            "policy retrieval": has_policy_evidence,
+            "watchlist screening": sanctions_outcome is not None
+            and sanctions_outcome.result is not None
+            and sanctions_outcome.result.outcome != ScreeningOutcome.NOT_PERFORMED,
+        }
+        coverage["check_outcomes"] = {
+            name: "disabled"
+            if name not in checks
+            else ("performed" if available else "insufficient or unavailable")
+            for name, available in computed.items()
+        }
+        coverage["skipped_checks"] = [
+            name
+            for name, available in computed.items()
+            if not available and name in checks
+        ]
+
+        if parameters is not None:
+            required = ("amount deviation", "transaction velocity", "policy retrieval")
+            coverage["required_checks"] = list(required)
+            unavailable = [
+                name
+                for name in required
+                if coverage["check_outcomes"][name] != "performed"
+            ]
+            for name in unavailable:
+                coverage["limitations"].append(
+                    f"Required check unavailable or disabled: {name}"
+                )
+            coverage["evidence_complete"] = bool(
+                subject["outgoing_checks_supported"]
+                and coverage["transaction_available"]
+                and (coverage.get("history") or {}).get("complete")
+                and not unavailable
+                and not coverage["limitations"]
+            )
+
     # Step 4.4 - Orchestrator Status Conclusion
     if fatal_error is not None:
         with engine.begin() as conn:
+            persist_coverage(conn, inv_id, coverage)
             conn.execute(
                 text(
                     "UPDATE investigation_runs SET status = 'FAILED', "
@@ -189,12 +408,18 @@ def orchestrate_investigation(engine: Engine, case_id: uuid.UUID) -> str:
                 {"now": datetime.now(timezone.utc), "inv_id": inv_id},
             )
         raise fatal_error
-    if has_tx_evidence and has_policy_evidence:
+    if (
+        subject["outgoing_checks_supported"]
+        and (has_tx_evidence or "amount deviation" not in checks)
+        and (has_policy_evidence or "policy retrieval" not in checks)
+        and (parameters is None or bool(coverage and coverage["evidence_complete"]))
+    ):
         final_status = "COMPLETE"
     else:
         final_status = "INCOMPLETE_INSUFFICIENT_EVIDENCE"
 
-    if policy_outcome is not None:
+    progress("Assembling evidence and report")
+    if policy_outcome is not None or parameters is not None:
         outcome = InvestigationOutcome(
             investigation_run_id=inv_id,
             alert_type=alert_row.alert_type,
@@ -205,7 +430,9 @@ def orchestrate_investigation(engine: Engine, case_id: uuid.UUID) -> str:
         )
         try:
             with engine.begin() as conn:
+                assert_attempt(conn, job_id, job_attempt)
                 author_investigation_records(conn, outcome)
+                persist_coverage(conn, inv_id, coverage)
 
                 if isinstance(tx_result, AmountDeviationComputed):
                     risk_score_result = compute_risk_score(tx_result)
@@ -290,8 +517,11 @@ def orchestrate_investigation(engine: Engine, case_id: uuid.UUID) -> str:
                         "inv_id": inv_id,
                     },
                 )
+                if job_id is not None:
+                    capture_context(conn, inv_id)
         except Exception as e:
             with engine.begin() as conn:
+                persist_coverage(conn, inv_id, coverage)
                 conn.execute(
                     text(
                         "UPDATE investigation_runs SET status = 'FAILED', "
@@ -304,6 +534,7 @@ def orchestrate_investigation(engine: Engine, case_id: uuid.UUID) -> str:
         # Fallback if policy_outcome is somehow None but fatal_error was not raised.
         # This shouldn't happen, but satisfies types and invariants.
         with engine.begin() as conn:
+            persist_coverage(conn, inv_id, coverage)
             conn.execute(
                 text(
                     "UPDATE investigation_runs SET status = :status, "

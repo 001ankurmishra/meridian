@@ -1,0 +1,36 @@
+{
+  "alder": [
+    {
+      "kind": "observed_fact",
+      "text": "Transaction 14444957-5d31-59b4-8f6d-82c3e3cd0fb4 from source account d1d856ae-4b27-50c3-b885-9d60ea8db0a7 has a recorded amount of 18000.00 USD.",
+      "accepted_by_hosted_allowlist": true
+    },
+    {
+      "kind": "derived_signal",
+      "text": "The recorded amount is 72 times the mean amount (250.00 USD) of 4 outgoing transaction(s) from the customer's accounts in the 90 days before this transaction.",
+      "accepted_by_hosted_allowlist": true
+    },
+    {
+      "kind": "observed_fact",
+      "text": "Transaction velocity: 6 outgoing transaction(s) from the customer's accounts occurred in the 12-hour window ending at the alerted transaction.",
+      "accepted_by_hosted_allowlist": false
+    }
+  ],
+  "birch": [
+    {
+      "kind": "observed_fact",
+      "text": "Transaction f85f85f9-af00-5c1a-ab2d-f4353fb3d789 from source account 7811c688-4778-5670-ab7a-01dbf1ca04ca has a recorded amount of 67000.00 EUR.",
+      "accepted_by_hosted_allowlist": true
+    },
+    {
+      "kind": "derived_signal",
+      "text": "The recorded amount is 74.44444444444444444444444444 times the mean amount (900.00 EUR) of 4 outgoing transaction(s) from the customer's accounts in the 180 days before this transaction.",
+      "accepted_by_hosted_allowlist": false
+    },
+    {
+      "kind": "observed_fact",
+      "text": "Transaction velocity: 6 outgoing transaction(s) from the customer's accounts occurred in the 48-hour window ending at the alerted transaction.",
+      "accepted_by_hosted_allowlist": false
+    }
+  ]
+}

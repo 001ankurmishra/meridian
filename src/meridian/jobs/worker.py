@@ -1,0 +1,287 @@
+# ruff: noqa: E501
+"""Standalone PostgreSQL queue consumer. Session locks detect interrupted workers."""
+
+import logging
+import signal
+from datetime import datetime, timezone
+from threading import Event
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import Connection, text
+from sqlalchemy.exc import OperationalError
+
+from meridian.audit.safety import error_code
+from meridian.copilot.narrative import capture_context, generate_attempt
+from meridian.identity.banks import BankContext, directory_engine, dispose_pools
+from meridian.orchestration.investigation_orchestrator import orchestrate_investigation
+
+MAX_ATTEMPTS = 3
+log = logging.getLogger(__name__)
+
+
+def terminal(
+    conn: Connection,
+    job: dict[str, Any],
+    status: str,
+    run_id: UUID | None = None,
+    failure: str | None = None,
+) -> None:
+    conn.execute(
+        text("""
+        UPDATE investigation_jobs SET status=:status,completed_at=now(),stage=:status,
+          run_id=:run,failure_code=:failure WHERE job_id=:id
+    """),
+        {"status": status, "id": job["job_id"], "run": run_id, "failure": failure},
+    )
+    conn.execute(
+        text("""
+        UPDATE investigation_job_attempts SET completed_at=now(),outcome=:status
+        WHERE job_id=:id AND completed_at IS NULL
+    """),
+        {"id": job["job_id"], "status": status},
+    )
+    conn.execute(
+        text("""
+        INSERT INTO investigation_notifications(job_id) VALUES (:id) ON CONFLICT DO NOTHING
+    """),
+        {"id": job["job_id"]},
+    )
+
+
+def recover(
+    conn: Connection, job: dict[str, Any], *, failure: str = "INTERRUPTED"
+) -> bool:
+    """Finalize already committed results, or close an abandoned attempt."""
+    existing = conn.execute(
+        text("""
+        SELECT investigation_run_id,status FROM investigation_runs WHERE job_id=:id
+        ORDER BY started_at DESC LIMIT 1
+    """),
+        {"id": job["job_id"]},
+    ).one_or_none()
+    if existing and existing.status in ("COMPLETE", "INCOMPLETE_INSUFFICIENT_EVIDENCE"):
+        capture_context(conn, existing.investigation_run_id)
+        generate_attempt(conn, existing.investigation_run_id, job["identity_id"])
+        terminal(
+            conn,
+            job,
+            "COMPLETED"
+            if existing.status == "COMPLETE"
+            else "COMPLETED_WITH_MISSING_DATA",
+            existing.investigation_run_id,
+        )
+        return True
+    conn.execute(
+        text("""
+        UPDATE investigation_runs SET status='FAILED',completed_at=now()
+        WHERE job_id=:id AND status='IN_PROGRESS'
+    """),
+        {"id": job["job_id"]},
+    )
+    conn.execute(
+        text("""
+        UPDATE investigation_job_attempts SET completed_at=now(),outcome=:outcome
+        WHERE job_id=:id AND completed_at IS NULL
+    """),
+        {"id": job["job_id"], "outcome": failure},
+    )
+    if job["attempt_count"] >= MAX_ATTEMPTS:
+        terminal(conn, job, "FAILED", failure="ATTEMPTS_EXHAUSTED")
+        return True
+    return False
+
+
+def work_once(bank: BankContext) -> bool:
+    engine = bank.engine()
+    # Keep the physical connection checked out throughout processing. A process
+    # exit releases its advisory lock automatically, including after SIGKILL.
+    with engine.connect() as control:
+        job = None
+        candidates = (
+            control.execute(
+                text("""
+            SELECT * FROM investigation_jobs WHERE bank_id=:bank
+            AND status IN ('QUEUED','RUNNING') AND available_at<=now()
+            ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 100
+        """),
+                {"bank": bank.bank_id},
+            )
+            .mappings()
+            .all()
+        )
+        for candidate in candidates:
+            if control.scalar(
+                text("SELECT pg_try_advisory_lock(hashtextextended(:id,0))"),
+                {"id": str(candidate["job_id"])},
+            ):
+                job = dict(candidate)
+                break
+        if job is None:
+            control.rollback()
+            return False
+        identifier = job["job_id"]
+        backend = control.scalar(text("SELECT pg_backend_pid()"))
+
+        def ensure_lock() -> None:
+            if (
+                control.invalidated
+                or control.scalar(text("SELECT pg_backend_pid()")) != backend
+            ):
+                raise RuntimeError("Worker database session lost")
+
+        try:
+            if recover(control, job):
+                control.commit()
+                return True
+            attempt = job["attempt_count"] + 1
+            control.execute(
+                text("""
+                UPDATE investigation_jobs SET status='RUNNING',stage='Preparing investigation',
+                    attempt_count=:attempt,started_at=COALESCE(started_at,now()),failure_code=NULL
+                WHERE job_id=:id
+            """),
+                {"id": identifier, "attempt": attempt},
+            )
+            control.execute(
+                text("""
+                INSERT INTO investigation_job_attempts(job_id,attempt) VALUES (:id,:attempt)
+            """),
+                {"id": identifier, "attempt": attempt},
+            )
+            control.commit()
+
+            def progress(stage: str) -> None:
+                ensure_lock()
+                control.execute(
+                    text("UPDATE investigation_jobs SET stage=:stage WHERE job_id=:id"),
+                    {"id": identifier, "stage": stage},
+                )
+                control.commit()
+
+            # Identity and bank are verified at submission; directory routing
+            # validates the job bank against its database before any execution.
+            with directory_engine().connect() as directory:
+                identity = directory.execute(
+                    text("""
+                    SELECT email,kind FROM bank_memberships WHERE identity_id=:identity
+                    AND bank_id=:bank AND kind=:kind
+                """),
+                    {
+                        "identity": job["identity_id"],
+                        "bank": bank.bank_id,
+                        "kind": job["identity_kind"],
+                    },
+                ).one_or_none()
+            if identity is None:
+                terminal(control, job, "FAILED", failure="INVALID_BANK_IDENTITY")
+                control.commit()
+                return True
+            context = BankContext(
+                bank.bank_id,
+                bank.bank_name,
+                bank.database_name,
+                job["identity_id"],
+                identity.email,
+                identity.kind,
+                job["session_id"],
+                datetime.now(timezone.utc),
+            )
+            try:
+                orchestrate_investigation(
+                    engine,
+                    job["case_id"],
+                    context.identity_id if context.kind == "employee" else None,
+                    bank_context=context,
+                    authorized_by=job["authorized_by"],
+                    allow_followup=True,
+                    configuration_id=job["configuration_id"],
+                    policy_document_ids=job["policy_document_ids"],
+                    job_id=identifier,
+                    progress=progress,
+                    job_attempt=attempt,
+                )
+            except Exception as exc:
+                control.rollback()
+                ensure_lock()
+                code = error_code(exc)
+                # A report may already have committed before a connection failure.
+                if recover(control, job, failure=code):
+                    control.commit()
+                    return True
+                if isinstance(exc, OperationalError) and attempt < MAX_ATTEMPTS:
+                    control.execute(
+                        text("""
+                        UPDATE investigation_jobs SET status='QUEUED',failure_code=:code,
+                          stage='Waiting to retry',available_at=now()+(:attempt * interval '2 seconds')
+                        WHERE job_id=:id
+                    """),
+                        {"id": identifier, "code": code, "attempt": attempt},
+                    )
+                else:
+                    terminal(control, job, "FAILED", failure=code)
+                control.commit()
+                return True
+            ensure_lock()
+            recover(control, job)
+            control.commit()
+            return True
+        finally:
+            control.rollback()
+            if not control.invalidated:
+                control.execute(
+                    text("SELECT pg_advisory_unlock(hashtextextended(:id,0))"),
+                    {"id": str(identifier)},
+                )
+                control.commit()
+
+
+def banks() -> list[BankContext]:
+    with directory_engine().connect() as conn:
+        rows = conn.execute(
+            text("SELECT bank_id,display_name,database_name FROM banks")
+        ).all()
+    return [
+        BankContext(
+            row.bank_id,
+            row.display_name,
+            row.database_name,
+            UUID(int=0),
+            "",
+            "worker",
+            UUID(int=0),
+            datetime.now(timezone.utc),
+        )
+        for row in rows
+    ]
+
+
+def main() -> None:
+    stop = Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    signal.signal(signal.SIGINT, lambda *_: stop.set())
+    logging.basicConfig(level=logging.INFO)
+    try:
+        while not stop.is_set():
+            try:
+                worked = False
+                for bank in banks():
+                    if stop.is_set():
+                        break
+                    try:
+                        worked = work_once(bank) or worked
+                    except Exception as exc:
+                        log.warning(
+                            "Bank queue processing interrupted: %s", error_code(exc)
+                        )
+                if not worked:
+                    stop.wait(1)
+            except Exception as exc:
+                log.warning("Directory unavailable: %s", error_code(exc))
+                stop.wait(2)
+    finally:
+        dispose_pools()
+
+
+if __name__ == "__main__":
+    main()

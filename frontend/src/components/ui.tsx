@@ -131,6 +131,10 @@ export function Field({
 }
 export const labels: Record<string, string> = {
   COMPLETE: "Complete",
+  COMPLETED: "Complete",
+  COMPLETED_WITH_MISSING_DATA: "Partial evidence",
+  QUEUED: "Queued",
+  RUNNING: "Running",
   INCOMPLETE_INSUFFICIENT_EVIDENCE: "Incomplete — insufficient evidence",
   FAILED: "Failed",
   IN_PROGRESS: "In progress",
@@ -145,11 +149,11 @@ export function StatusBadge({ value }: { value: string }) {
     <span
       className={
         "badge " +
-        (value === "COMPLETE"
+        (["COMPLETE", "COMPLETED"].includes(value)
           ? "success"
           : value === "FAILED"
             ? "danger"
-            : value.startsWith("INCOMPLETE")
+            : (value.startsWith("INCOMPLETE") || value === "COMPLETED_WITH_MISSING_DATA")
               ? "warning"
               : "")
       }

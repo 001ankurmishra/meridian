@@ -9,7 +9,6 @@ from meridian.review.decisions import record_human_decision
 from meridian.review.errors import (
     DecisionValidationError,
     InvalidCaseTransitionError,
-    UnauthorizedDecisionError,
 )
 from tests.decision_helpers import seed_supported_report
 
@@ -85,25 +84,41 @@ def _cleanup(superuser_engine: Engine) -> None:
 @pytest.mark.parametrize(
     "start_status,action,role,assigned,expected_status,closed_at_action,needs_reason",
     [
-        ("OPEN", "APPROVE", "senior_analyst", False, "CLOSED_APPROVED", "set", False),
-        ("OPEN", "REJECT", "analyst", True, "CLOSED_REJECTED", "set", True),
-        ("OPEN", "ESCALATE", "senior_analyst", False, "ESCALATED", "unchanged", False),
-        ("OPEN", "REQUEST_MORE_INFO", "analyst", True, "CLOSED_MORE_INFO", "set", True),
-        ("IN_REVIEW", "APPROVE", "analyst", True, "CLOSED_APPROVED", "set", False),
+        ("OPEN", "APPROVE", "investigator", False, "CLOSED_APPROVED", "set", False),
+        ("OPEN", "REJECT", "investigator", True, "CLOSED_REJECTED", "set", True),
+        ("OPEN", "ESCALATE", "investigator", False, "ESCALATED", "unchanged", False),
+        (
+            "OPEN",
+            "REQUEST_MORE_INFO",
+            "investigator",
+            True,
+            "CLOSED_MORE_INFO",
+            "set",
+            True,
+        ),
+        ("IN_REVIEW", "APPROVE", "investigator", True, "CLOSED_APPROVED", "set", False),
         (
             "IN_REVIEW",
             "REJECT",
-            "senior_analyst",
+            "investigator",
             False,
             "CLOSED_REJECTED",
             "set",
             True,
         ),
-        ("IN_REVIEW", "ESCALATE", "analyst", True, "ESCALATED", "unchanged", False),
+        (
+            "IN_REVIEW",
+            "ESCALATE",
+            "investigator",
+            True,
+            "ESCALATED",
+            "unchanged",
+            False,
+        ),
         (
             "IN_REVIEW",
             "REQUEST_MORE_INFO",
-            "analyst",
+            "investigator",
             True,
             "CLOSED_MORE_INFO",
             "set",
@@ -112,7 +127,7 @@ def _cleanup(superuser_engine: Engine) -> None:
         (
             "ESCALATED",
             "APPROVE",
-            "compliance_manager",
+            "investigator",
             False,
             "CLOSED_APPROVED",
             "set",
@@ -121,7 +136,7 @@ def _cleanup(superuser_engine: Engine) -> None:
         (
             "ESCALATED",
             "REJECT",
-            "senior_analyst",
+            "investigator",
             False,
             "CLOSED_REJECTED",
             "set",
@@ -130,7 +145,7 @@ def _cleanup(superuser_engine: Engine) -> None:
         (
             "CLOSED_MORE_INFO",
             "APPROVE",
-            "senior_analyst",
+            "investigator",
             False,
             "CLOSED_APPROVED",
             "overwritten",
@@ -139,7 +154,7 @@ def _cleanup(superuser_engine: Engine) -> None:
         (
             "CLOSED_MORE_INFO",
             "REJECT",
-            "analyst",
+            "investigator",
             True,
             "CLOSED_REJECTED",
             "overwritten",
@@ -148,7 +163,7 @@ def _cleanup(superuser_engine: Engine) -> None:
         (
             "CLOSED_MORE_INFO",
             "ESCALATE",
-            "senior_analyst",
+            "investigator",
             False,
             "ESCALATED",
             "cleared",
@@ -250,12 +265,12 @@ def test_valid_transitions(
         (
             "CLOSED_APPROVED",
             "APPROVE",
-            "admin",
+            "investigator",
         ),  # Unauthorized actor on invalid transition
-        ("CLOSED_REJECTED", "ESCALATE", "senior_analyst"),
-        ("CLOSED_MORE_INFO", "REQUEST_MORE_INFO", "senior_analyst"),
-        ("ESCALATED", "REQUEST_MORE_INFO", "analyst"),
-        ("ESCALATED", "ESCALATE", "compliance_manager"),
+        ("CLOSED_REJECTED", "ESCALATE", "investigator"),
+        ("CLOSED_MORE_INFO", "REQUEST_MORE_INFO", "investigator"),
+        ("ESCALATED", "REQUEST_MORE_INFO", "investigator"),
+        ("ESCALATED", "ESCALATE", "investigator"),
     ],
 )
 def test_invalid_transitions(
@@ -300,82 +315,32 @@ def test_invalid_transitions(
         _cleanup(superuser_engine)
 
 
-# 3. Authorization Boundaries
+# 3. Shared bank investigation authorization
 @pytest.mark.parametrize(
-    "status,action,role,assigned,should_pass",
+    "status,action,assigned",
     [
-        # Analyst assignment boundaries
-        ("OPEN", "APPROVE", "analyst", False, False),  # Unassigned analyst
-        ("OPEN", "APPROVE", "analyst", True, True),  # Assigned analyst
-        # Senior analyst bounds
-        (
-            "OPEN",
-            "REQUEST_MORE_INFO",
-            "senior_analyst",
-            False,
-            False,
-        ),  # Senior can't request info
-        (
-            "OPEN",
-            "APPROVE",
-            "senior_analyst",
-            False,
-            True,
-        ),  # Unassigned senior can approve
-        # Escalated bounds
-        (
-            "ESCALATED",
-            "APPROVE",
-            "analyst",
-            True,
-            False,
-        ),  # Assigned analyst can't approve escalated
-        (
-            "ESCALATED",
-            "APPROVE",
-            "compliance_manager",
-            False,
-            True,
-        ),  # CM can approve escalated
-        # Admin bounds
-        ("OPEN", "APPROVE", "admin", False, False),  # Admin denied
-        ("ESCALATED", "APPROVE", "admin", False, False),  # Admin denied
+        ("OPEN", "APPROVE", False),
+        ("OPEN", "APPROVE", True),
+        ("OPEN", "REQUEST_MORE_INFO", False),
+        ("ESCALATED", "APPROVE", False),
     ],
 )
-def test_authorization_boundaries(
+def test_investigator_can_review_shared_case(
     app_role_engine: Engine,
     superuser_engine: Engine,
     status: str,
     action: str,
-    role: str,
     assigned: bool,
-    should_pass: bool,
 ) -> None:
     try:
-        actor_id = _seed_user(superuser_engine, role)
-
-        assigned_id = actor_id if assigned else None
-        if role == "analyst" and not assigned:
-            assigned_id = _seed_user(superuser_engine, "analyst")  # Different analyst
-
+        actor_id = _seed_user(superuser_engine, "investigator")
+        assigned_id = (
+            actor_id if assigned else _seed_user(superuser_engine, "investigator")
+        )
         case_id = _seed_case(superuser_engine, status, assigned_analyst_id=assigned_id)
-
-        if should_pass and action in {"APPROVE", "REJECT"}:
+        if action in {"APPROVE", "REJECT"}:
             seed_supported_report(superuser_engine, case_id)
-        if should_pass:
-            record_human_decision(app_role_engine, case_id, actor_id, action, "test")
-        else:
-            with pytest.raises(UnauthorizedDecisionError):
-                record_human_decision(
-                    app_role_engine, case_id, actor_id, action, "test"
-                )
-
-            with superuser_engine.connect() as conn:
-                count = conn.execute(
-                    text("SELECT COUNT(*) FROM audit_events WHERE case_id = :cid"),
-                    {"cid": case_id},
-                ).scalar()
-                assert count == 0
+        record_human_decision(app_role_engine, case_id, actor_id, action, "test")
     finally:
         _cleanup(superuser_engine)
 
@@ -396,10 +361,10 @@ def test_missing_reason(
     app_role_engine: Engine, superuser_engine: Engine, action: str, reason: str | None
 ) -> None:
     try:
-        actor_id = _seed_user(superuser_engine, "senior_analyst")
+        actor_id = _seed_user(superuser_engine, "investigator")
         # seed with analyst so RMI works if the reason was valid
         if action == "REQUEST_MORE_INFO":
-            actor_id = _seed_user(superuser_engine, "analyst")
+            actor_id = _seed_user(superuser_engine, "investigator")
 
         case_id = _seed_case(superuser_engine, "OPEN", assigned_analyst_id=actor_id)
 
@@ -421,7 +386,7 @@ def test_nonexistent_entities(
     app_role_engine: Engine, superuser_engine: Engine
 ) -> None:
     try:
-        actor_id = _seed_user(superuser_engine, "senior_analyst")
+        actor_id = _seed_user(superuser_engine, "investigator")
         case_id = _seed_case(superuser_engine, "OPEN")
 
         # Nonexistent case
@@ -441,7 +406,7 @@ def test_closed_more_info_closed_at_behavior(
     app_role_engine: Engine, superuser_engine: Engine
 ) -> None:
     try:
-        actor_id = _seed_user(superuser_engine, "senior_analyst")
+        actor_id = _seed_user(superuser_engine, "investigator")
 
         # Test CLEAR to NULL on ESCALATE
         c1 = _seed_case(
@@ -488,7 +453,7 @@ def test_audit_event_transaction_participation(
     app_role_engine: Engine, superuser_engine: Engine
 ) -> None:
     try:
-        actor_id = _seed_user(superuser_engine, "senior_analyst")
+        actor_id = _seed_user(superuser_engine, "investigator")
         case_id = _seed_case(superuser_engine, "OPEN")
 
         # Behavioral test: record an audit event inside a transaction,
@@ -530,7 +495,7 @@ def test_genuine_concurrency(app_role_engine: Engine, superuser_engine: Engine) 
     import time
 
     try:
-        actor_id = _seed_user(superuser_engine, "senior_analyst")
+        actor_id = _seed_user(superuser_engine, "investigator")
         case_id = _seed_case(superuser_engine, "OPEN")
 
         exception_in_b = None

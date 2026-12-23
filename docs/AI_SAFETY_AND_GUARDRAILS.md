@@ -195,3 +195,8 @@ Per `docs/TESTING.md`, the following are safety-critical and must have explicit 
 ## 8. Related Documents
 
 `CLAUDE.md` §4 (summary of these same rules for quick reference), `docs/SECURITY.md` (technical enforcement of trust boundaries), `docs/EVALUATION.md` (confidence/methodology tiers), `docs/TESTING.md` (safety-critical test cases), `docs/DATABASE_SCHEMA.md` (`findings`/`evidence` schema backing this gate).
+
+
+## Background advisory narratives
+
+The T11 worker automatically generates the existing validated extractive draft from a final synthetic report, using the same whole-passage, citation, numeric, policy registry and provider controls. The mock provider includes recorded observed facts and explanatory signals, interpretations and eligible recommendations. Coverage limitations are carried forward separately. The externally hosted adapter still projects only approved synthetic passages. A rejected or unavailable output is persisted as UNAVAILABLE, and the deterministic report and completion notification remain usable. Bank employees can retry an unavailable narrative independently of the investigation; every new attempt retains its actor, time and provider/prompt metadata.

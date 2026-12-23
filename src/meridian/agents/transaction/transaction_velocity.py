@@ -30,6 +30,7 @@ VELOCITY_WINDOW_HOURS: Final[int] = 24
 @dataclass(frozen=True)
 class TransactionVelocityComputed:
     """Result for transaction velocity."""
+
     alerted_transaction_id: uuid.UUID
     source_account_id: uuid.UUID
     window_hours: int
@@ -59,6 +60,8 @@ def _validate_transaction_id(transaction_id: uuid.UUID | str) -> uuid.UUID:
 def compute_transaction_velocity(
     engine: Engine,
     transaction_id: uuid.UUID | str,
+    *,
+    window_hours: int = VELOCITY_WINDOW_HOURS,
 ) -> TransactionVelocityComputed:
     """Compute the alerted transaction's velocity (outgoing txns in 24h window).
 
@@ -87,22 +90,17 @@ def compute_transaction_velocity(
         ).fetchone()
 
         if alerted_row is None:
-            raise TransactionNotFoundError(
-                f"Transaction {tid} does not exist."
-            )
+            raise TransactionNotFoundError(f"Transaction {tid} does not exist.")
 
         source_account_id = alerted_row[1]
         alerted_occurred_at = alerted_row[2]
 
         if source_account_id is None:
-            raise InvalidTransactionError(
-                "transaction has no source_account_id"
-            )
+            raise InvalidTransactionError("transaction has no source_account_id")
 
         customer_row = conn.execute(
             text(
-                "SELECT customer_id FROM accounts "
-                "WHERE account_id = :source_account_id"
+                "SELECT customer_id FROM accounts WHERE account_id = :source_account_id"
             ),
             {"source_account_id": source_account_id},
         ).fetchone()
@@ -113,7 +111,7 @@ def compute_transaction_velocity(
             )
 
         customer_id: uuid.UUID = customer_row[0]
-        window_start = alerted_occurred_at - timedelta(hours=VELOCITY_WINDOW_HOURS)
+        window_start = alerted_occurred_at - timedelta(hours=window_hours)
 
         history_rows = conn.execute(
             text(
@@ -137,7 +135,7 @@ def compute_transaction_velocity(
         return TransactionVelocityComputed(
             alerted_transaction_id=tid,
             source_account_id=source_account_id,
-            window_hours=VELOCITY_WINDOW_HOURS,
+            window_hours=window_hours,
             window_start=window_start,
             window_end=alerted_occurred_at,
             transaction_count=len(source_ids),

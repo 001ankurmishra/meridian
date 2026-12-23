@@ -1,12 +1,25 @@
 # ADR-0003: LLM Provider Abstraction
 
-Status: Accepted for supplementary synthetic drafts only
+Status: Accepted for supplementary synthetic drafts and T06 field-name mapping
 Date: 2026-12-21
 Decision owner: Ankur
 
 Ankur approved a free hosted API for synthetic data only, superseding local generative inference plans. Keep the existing [Provider interface](../../src/meridian/copilot/drafts.py) so tests and default use remain offline. Use Groq's OpenAI-compatible chat endpoint for its free tier and [structured output support](https://console.groq.com/docs/structured-outputs). Select openai/gpt-oss-20b first. Only after a failed evaluation may the operator explicitly select openai/gpt-oss-120b. No paid plan, card, automatic switching or additional vendor.
 
 The deterministic investigation, local embeddings, case decisions and evidence validation stay independent. A model can only select whole cited passages. Failure discards the draft. The separate [OpenAI Responses pilot](../../src/meridian/copilot/openai_pilot.py) remains disabled under its original approval and budget controls. This decision grants it no access.
+
+## T06 field mapping extension
+
+The maintainer's T06 scope authorizes synthetic file field-name mapping using
+the existing structured-output Provider interface. The mapping adapter uses the
+same Groq URL, approved model choices, quota, time and response bounds as
+drafting. Its separate input package is limited to permitted identifier-like
+header names, canonical destination fields, required markers and record type.
+No source values, filenames, identities or records leave the bank application.
+Suggestions are checked against the exact supplied source and destination
+columns before display. The investigator confirms or corrects the mapping and
+separately confirms the validated import. Mock mode and manual mapping remain
+available. No additional vendor or paid provider is introduced.
 
 ## Implementation and measurement
 

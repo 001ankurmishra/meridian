@@ -1,3 +1,5 @@
+# ruff: noqa: E501
+
 """Authenticated read-only copilot draft endpoint."""
 
 import json
@@ -18,6 +20,7 @@ from meridian.copilot.drafts import (
     MockProvider,
     generate_draft,
     load_package,
+    load_verified_package,
 )
 from meridian.identity.access import (
     VIEW_REPORT_ROLES,
@@ -25,6 +28,7 @@ from meridian.identity.access import (
     enforce_route_role,
 )
 from meridian.identity.authentication import bearer_scheme, get_current_user
+from meridian.identity.provider_authorization import hosted_authorized
 from meridian.identity.tokens import TokenInfo
 
 logger = logging.getLogger("meridian")
@@ -87,9 +91,26 @@ async def get_copilot_draft(
             detail=f"Investigation run {run_id} is not in a final state.",
         )
 
+    if current_user.bank:
+        with engine.connect() as conn:
+            saved = conn.scalar(
+                text("""
+                SELECT result FROM investigation_narratives
+                WHERE investigation_run_id=:id
+                ORDER BY attempt DESC LIMIT 1
+            """),
+                {"id": run_id},
+            )
+        if saved is not None:
+            return {key: value for key, value in saved.items() if key != "provider"}
+
     token_str = credentials.credentials if credentials else ""
     try:
-        package = load_package(engine, token_str, case_id, run_id)
+        package = (
+            load_verified_package(current_user, case_id, run_id)
+            if current_user.bank
+            else load_package(engine, token_str, case_id, run_id)
+        )
     except Exception:
         logger.error(
             json.dumps(
@@ -108,6 +129,20 @@ async def get_copilot_draft(
     if os.getenv("LLM_PROVIDER", "mock") == "mock":
         result = await generate_draft(package, MockProvider())
     else:
+        if not hosted_authorized(
+            current_user.bank.bank_id if current_user.bank else None
+        ):
+            return CopilotDraftResponse(
+                case_id=case_id,
+                run_id=run_id,
+                status="UNAVAILABLE",
+                reason="PROVIDER_NOT_AUTHORIZED_OR_LIMITED",
+                authoritative=False,
+                package_hash=package.package_hash,
+                prompt_version="meridian-extractive-draft-v1",
+                model_identifier="unidentified",
+                limitations=["Review the deterministic report and coverage."],
+            )
         from meridian.copilot.hosted import VERSION, HostedProvider, project
 
         local_limitations = package.limitations

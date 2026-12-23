@@ -33,7 +33,7 @@ it("encrypts the cookie, limits methods, rejects tampering and expires", async (
   vi.stubEnv("MERIDIAN_API_BASE_URL", "https://api.invalid");
   const token = randomBytes(32).toString("base64url");
   const remote = vi.fn(async () =>
-    Response.json({ user_id: crypto.randomUUID(), role: "analyst" }),
+    Response.json({ user_id: crypto.randomUUID(), role: "investigator" }),
   );
   vi.stubGlobal("fetch", remote);
   const timer = vi.spyOn(AbortSignal, "timeout");
@@ -71,4 +71,23 @@ it("encrypts the cookie, limits methods, rejects tampering and expires", async (
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("binds the OIDC callback to the browser state and clears failed state", async () => {
+  const origin = "https://meridian.invalid";
+  vi.stubEnv("MERIDIAN_WEB_ORIGIN", origin);
+  vi.stubEnv("MERIDIAN_SESSION_KEY", randomBytes(32).toString("hex"));
+  vi.stubEnv("MERIDIAN_API_BASE_URL", "https://api.invalid");
+  const remote = vi.fn();
+  vi.stubGlobal("fetch", remote);
+  const response = await gateway(
+    new NextRequest(origin + "/api/auth/oidc/callback?state=wrong&code=test", {
+      headers: { cookie: "meridian-oidc-state=expected" },
+    }),
+    ["auth", "oidc", "callback"],
+  );
+  expect(response.status).toBe(307);
+  expect(response.headers.get("location")).toContain("authError=1");
+  expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
+  expect(remote).not.toHaveBeenCalled();
 });

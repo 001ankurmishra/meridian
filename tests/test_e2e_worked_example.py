@@ -166,7 +166,7 @@ def test_worked_example_end_to_end(
                 {
                     "uid": analyst_id,
                     "email": analyst_email,
-                    "role": "analyst",
+                    "role": "investigator",
                     "now": now,
                 },
             )

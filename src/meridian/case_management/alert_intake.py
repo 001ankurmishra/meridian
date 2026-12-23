@@ -23,8 +23,11 @@ from typing import Any
 
 from sqlalchemy import Engine, create_engine, text
 
+from meridian.audit.audit_events import record_audit_event
 from meridian.case_management.errors import AlertValidationError
 from meridian.config import settings
+from meridian.identity.banks import BankContext
+from meridian.jobs import enqueue
 
 
 @dataclass(frozen=True)
@@ -33,6 +36,7 @@ class AlertIntakeResult:
 
     alert_id: uuid.UUID
     case_id: uuid.UUID
+    job_id: uuid.UUID | None = None
 
 
 def get_app_engine() -> Engine:
@@ -90,9 +94,7 @@ def _validate_inputs(
     try:
         json.dumps(alert_reasons)
     except (TypeError, ValueError) as exc:
-        raise AlertValidationError(
-            f"alert_reasons is not JSON-serializable: {exc}"
-        )
+        raise AlertValidationError(f"alert_reasons is not JSON-serializable: {exc}")
 
     # 4. transaction_id: optional, but if supplied must be a valid UUID
     if transaction_id is not None and not isinstance(transaction_id, uuid.UUID):
@@ -112,6 +114,8 @@ def create_alert_and_case(
     transaction_id: uuid.UUID | None = None,
     source_system: str | None = None,
     raised_at: datetime | None = None,
+    actor_user_id: uuid.UUID | None = None,
+    bank_context: BankContext | None = None,
 ) -> AlertIntakeResult:
     """Create an alert and its linked case in a single atomic transaction.
 
@@ -217,4 +221,18 @@ def create_alert_and_case(
             },
         )
 
-    return AlertIntakeResult(alert_id=alert_id, case_id=case_id)
+        if actor_user_id is not None:
+            record_audit_event(
+                conn,
+                case_id=case_id,
+                actor_type="human",
+                actor_id=str(actor_user_id),
+                action="CASE_CREATED",
+                input_summary={},
+                output_summary={"alert_id": str(alert_id)},
+                occurred_at=now,
+            )
+
+        job = enqueue(conn, bank_context, case_id) if bank_context else None
+    return AlertIntakeResult(alert_id=alert_id, case_id=case_id,
+                             job_id=job["job_id"] if job else None)

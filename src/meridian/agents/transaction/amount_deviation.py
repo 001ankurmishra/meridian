@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Compute the deviation of an alerted transaction's amount from the trailing
 90-day average of the customer's outgoing transactions.
 
@@ -56,6 +57,7 @@ class AmountDeviationComputed:
     historical_transaction_count: int
     source_transaction_ids: tuple[uuid.UUID, ...]
     currency: str
+    history_days: int = 90
 
 
 @dataclass(frozen=True)
@@ -89,6 +91,9 @@ def _validate_transaction_id(transaction_id: uuid.UUID | str) -> uuid.UUID:
 def compute_amount_deviation(
     engine: Engine,
     transaction_id: uuid.UUID,
+    *,
+    history_days: int = 90,
+    minimum_history_transactions: int = 1,
 ) -> AmountDeviationResult:
     """Compute the alerted transaction's deviation from the customer's
     trailing 90-day outgoing transaction average.
@@ -121,9 +126,7 @@ def compute_amount_deviation(
         ).fetchone()
 
         if alerted_row is None:
-            raise TransactionNotFoundError(
-                f"Transaction {tid} does not exist."
-            )
+            raise TransactionNotFoundError(f"Transaction {tid} does not exist.")
 
         source_account_id = alerted_row[1]
         alerted_amount: Decimal = alerted_row[2]
@@ -140,16 +143,14 @@ def compute_amount_deviation(
         # 4. Resolve source account to customer
         customer_row = conn.execute(
             text(
-                "SELECT customer_id FROM accounts "
-                "WHERE account_id = :source_account_id"
+                "SELECT customer_id FROM accounts WHERE account_id = :source_account_id"
             ),
             {"source_account_id": source_account_id},
         ).fetchone()
 
         if customer_row is None:
             raise InvalidTransactionError(
-                f"Source account {source_account_id} cannot be resolved "
-                f"to a customer."
+                f"Source account {source_account_id} cannot be resolved to a customer."
             )
 
         customer_id: uuid.UUID = customer_row[0]
@@ -169,7 +170,7 @@ def compute_amount_deviation(
                 "FROM transactions t "
                 "JOIN accounts a ON a.account_id = t.source_account_id "
                 "WHERE a.customer_id = :customer_id "
-                "  AND t.occurred_at >= :alerted_occurred_at - INTERVAL '90 days' "
+                "  AND t.occurred_at >= :alerted_occurred_at - (:days * INTERVAL '1 day') "
                 "  AND t.occurred_at < :alerted_occurred_at "
                 "  AND t.transaction_id != :alerted_transaction_id"
             ),
@@ -177,15 +178,18 @@ def compute_amount_deviation(
                 "customer_id": customer_id,
                 "alerted_occurred_at": alerted_occurred_at,
                 "alerted_transaction_id": tid,
+                "days": history_days,
             },
         ).fetchall()
 
         # 7. Zero qualifying rows
-        if len(history_rows) == 0:
+        if len(history_rows) < minimum_history_transactions:
             return AmountDeviationUnknown(
                 alerted_transaction_id=tid,
                 source_account_id=source_account_id,
-                reason=REASON_NO_HISTORY,
+                reason=REASON_NO_HISTORY
+                if history_days == 90 and minimum_history_transactions == 1
+                else f"Fewer than {minimum_history_transactions} qualifying transactions in {history_days} days",
             )
 
         # 8/9. Validate historical currencies
@@ -204,9 +208,7 @@ def compute_amount_deviation(
 
         # 10. Compute average in Python from returned Decimal amounts
         amounts: list[Decimal] = [row[1] for row in history_rows]
-        source_ids: tuple[uuid.UUID, ...] = tuple(
-            row[0] for row in history_rows
-        )
+        source_ids: tuple[uuid.UUID, ...] = tuple(row[0] for row in history_rows)
         historical_average = sum(amounts, Decimal("0")) / len(amounts)
 
         # 11. Zero average
@@ -230,4 +232,5 @@ def compute_amount_deviation(
             historical_transaction_count=len(history_rows),
             source_transaction_ids=source_ids,
             currency=alerted_currency,
+            history_days=history_days,
         )

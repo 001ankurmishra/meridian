@@ -305,6 +305,7 @@ def _seed_db(superuser_engine: Engine) -> uuid.UUID:
     alert_id = uuid.uuid4()
     customer_id = uuid.uuid4()
     tx_id = uuid.uuid4()
+    account_id = uuid.uuid4()
     with superuser_engine.begin() as conn:
         conn.execute(
             text(
@@ -315,11 +316,19 @@ def _seed_db(superuser_engine: Engine) -> uuid.UUID:
         )
         conn.execute(
             text(
-                "INSERT INTO transactions "
-                "(transaction_id, amount, currency, occurred_at, created_at) "
-                "VALUES (:tid, 100, 'INR', now(), now())"
+                "INSERT INTO accounts(account_id,customer_id,status) "
+                "VALUES (:aid,:cid,'active')"
             ),
-            {"tid": tx_id},
+            {"aid": account_id, "cid": customer_id},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO transactions "
+                "(transaction_id, source_account_id, amount, currency, "
+                "occurred_at, created_at) "
+                "VALUES (:tid, :aid, 100, 'INR', now(), now())"
+            ),
+            {"tid": tx_id, "aid": account_id},
         )
         conn.execute(
             text(
@@ -716,8 +725,10 @@ def _patch_agents(
         result = empty_graph_execution(engine, account_id, max_hops)
         _seed_agent_run(engine, inv_id, "GraphAgent", kwargs["agent_run_id"])
         return GraphAgentDispatchResult(
-            investigation_run_id=inv_id, result=result.subgraph,
-            cycle_result=result.cycle, chain_result=result.chain,
+            investigation_run_id=inv_id,
+            result=result.subgraph,
+            cycle_result=result.cycle,
+            chain_result=result.chain,
         )
 
     m_graph.side_effect = graph_side_effect

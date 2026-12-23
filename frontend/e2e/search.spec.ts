@@ -34,9 +34,9 @@ test("same name keeps separate customers and all their cases", async ({
   await expect(page).toHaveURL(origin + "/cases/" + ids[2] + "/investigation");
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByLabel("Login token")).toBeVisible();
-  await login(page, "analyst");
+  await login(page, "colleague");
   await input.fill(process.env.SEARCH_NAME!);
   await input.press("Enter");
-  await expect(dialog).toContainText("No accessible cases");
-  await expect(dialog.getByRole("link")).toHaveCount(0);
+  await expect(dialog.locator("section")).toHaveCount(2);
+  await expect(dialog.getByRole("link")).toHaveCount(3);
 });

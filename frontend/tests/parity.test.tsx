@@ -80,7 +80,7 @@ vi.mock("@/components/shell", () => ({
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 beforeEach(() => {
   state = { report: data };
-  role = "senior_analyst";
+  role = "investigator";
   vi.stubGlobal("fetch", fetcher);
 });
 afterEach(() => {
@@ -277,19 +277,9 @@ it("test_unknown_status_renders_raw_without_guessing", () => {
   render(<StatusBadge value="UNKNOWN_9" />);
   expect(body()).toBe("UNKNOWN_9");
 });
-it.each([
-  ["analyst", 4],
-  ["senior_analyst", 3],
-  ["compliance_manager", 2],
-] as const)("role-aware decision actions for %s", (name, count) => {
-  role = name;
+it("all investigators have the review decision actions", () => {
   render(<Decision />);
-  expect(screen.getAllByRole("option")).toHaveLength(count + 1);
+  expect(screen.getAllByRole("option")).toHaveLength(5);
   expect((screen.getByRole("combobox") as HTMLSelectElement).value).toBe("");
   expect(fetcher).not.toHaveBeenCalled();
-});
-it("test_decision_form_admin_cannot_decide", () => {
-  role = "admin";
-  render(<Decision />);
-  expect(screen.queryByRole("combobox")).toBeNull();
 });

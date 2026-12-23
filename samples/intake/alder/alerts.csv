@@ -1,0 +1,4 @@
+alertNumber,customerNumber,paymentRef,alertCode,alertReason,alertTime
+ALERT-1001,CUSTOMER-1001,TX-1001,large_transaction,Large transfer,2026-06-15T13:00:00Z
+ALERT-2001,CUSTOMER-2001,TX-2001,large_transaction,Large transfer,2026-06-15T13:00:00Z
+ALERT-2002,CUSTOMER-2001,TX-MISSING,large_transaction,Supporting transaction unavailable,2026-06-16T13:00:00Z

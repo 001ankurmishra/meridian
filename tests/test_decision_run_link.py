@@ -15,7 +15,7 @@ from tests.test_human_decisions import _seed_case, _seed_user
     "state", [None, "FAILED", "COMPLETE", "INCOMPLETE_INSUFFICIENT_EVIDENCE"]
 )
 def test_triage_audit_identifies_run(superuser_engine, app_role_engine, state):
-    actor = _seed_user(superuser_engine, "senior_analyst")
+    actor = _seed_user(superuser_engine, "investigator")
     case = _seed_case(superuser_engine, "OPEN")
     run = uuid.uuid4() if state else None
     if run:
@@ -39,7 +39,7 @@ def test_triage_audit_identifies_run(superuser_engine, app_role_engine, state):
 
 
 def test_ambiguous_run_decision_changes_nothing(superuser_engine, app_role_engine):
-    actor = _seed_user(superuser_engine, "senior_analyst")
+    actor = _seed_user(superuser_engine, "investigator")
     case = _seed_case(superuser_engine, "OPEN")
     with superuser_engine.begin() as conn:
         conn.execute(

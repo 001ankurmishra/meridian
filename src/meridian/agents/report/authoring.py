@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Report authoring layer."""
 
 import uuid
@@ -197,7 +198,7 @@ def build_authoring_drafts(outcome: InvestigationOutcome) -> AuthoringDrafts:
         derived_signal = (
             f"The recorded amount is {dev_str} times the mean amount ({avg_str} {currency}) "  # noqa: E501
             f"of {result.historical_transaction_count} outgoing transaction(s) from the "  # noqa: E501
-            "customer's accounts in the 90 days before this transaction."
+            f"customer's accounts in the {result.history_days} days before this transaction."
         )
         interpretation = (
             "This describes relative size only. No validated threshold defines an "

@@ -3,9 +3,11 @@ import uuid
 from dataclasses import dataclass
 from typing import List, Union
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from meridian.agents.policy.retrieval import retrieve_candidates
+from meridian.registry.hashing import compute_chunk_hash
 
 
 @dataclass(frozen=True)
@@ -43,13 +45,20 @@ def retrieve_policy_evidence(
     # per docs/EVALUATION.md §4. NOT a final or evaluated threshold.
     confidence_threshold: float = 0.01,
     absolute_similarity_threshold: float | None = 0.620313,
+    document_ids: list[uuid.UUID] | None = None,
 ) -> PolicyAgentResult:
     """
     Retrieves policy evidence candidates and applies a minimum confidence threshold.
     Returns PolicyEvidenceFound with citations if any meet the threshold,
     otherwise PolicyEvidenceInsufficient.
     """
-    candidates = retrieve_candidates(session, query, k=k, top_k=top_k)
+    candidates = (
+        retrieve_candidates(session, query, k=k, top_k=top_k)
+        if document_ids is None
+        else retrieve_candidates(
+            session, query, k=k, top_k=top_k, document_ids=document_ids
+        )
+    )
 
     if absolute_similarity_threshold is not None:
         if not math.isfinite(absolute_similarity_threshold) or not (
@@ -66,8 +75,30 @@ def retrieve_policy_evidence(
         ):
             return PolicyEvidenceInsufficient()
 
+    # Managed bank policy chunks have a bank-local immutable ingestion hash.
+    # The public provider registry remains independently enforced by draft authoring.
+    managed = {}
+    if document_ids is not None:
+        managed = dict(
+            session.execute(
+                text("""
+            SELECT document_id,chunk_hashes FROM policy_management
+            WHERE document_id=ANY(:ids) AND chunk_hashes IS NOT NULL
+        """),
+                {"ids": document_ids},
+            )
+            .tuples()
+            .all()
+        )
     citations = []
     for candidate in candidates:
+        hashes = managed.get(candidate["document_id"])
+        if hashes is not None:
+            index = candidate["chunk_index"]
+            if index >= len(hashes) or hashes[index] != compute_chunk_hash(
+                index, candidate["chunk_text"]
+            ):
+                continue
         if candidate["rrf_score"] >= confidence_threshold:
             citations.append(
                 PolicyCitation(

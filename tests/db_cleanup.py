@@ -38,6 +38,12 @@ def clean_investigation_run_dependencies(
             text("DELETE FROM agent_runs WHERE investigation_run_id = :rid"), params
         )
         conn.execute(
+            text(
+                "DELETE FROM investigation_coverage WHERE investigation_run_id = :rid"
+            ),
+            params,
+        )
+        conn.execute(
             text("DELETE FROM investigation_runs WHERE investigation_run_id = :rid"),
             params,
         )
@@ -51,4 +57,5 @@ def clean_investigation_run_dependencies(
         conn.execute(text("DELETE FROM risk_signals"))
         conn.execute(text("DELETE FROM screening_results"))
         conn.execute(text("DELETE FROM agent_runs"))
+        conn.execute(text("DELETE FROM investigation_coverage"))
         conn.execute(text("DELETE FROM investigation_runs"))

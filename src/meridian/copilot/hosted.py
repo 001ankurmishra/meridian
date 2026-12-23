@@ -90,15 +90,13 @@ def project(package: EvidencePackage) -> EvidencePackage:
     return replace(projected, package_hash=digest)
 
 
-class HostedProvider:
+class HostedTransport:
     def __init__(
         self,
-        package: EvidencePackage,
         *,
         quota: Quota | None = None,
         transport: httpx.MockTransport | None = None,
     ) -> None:
-        self.package = package
         self.model = os.getenv("LLM_MODEL", PRIMARY)
         self.model_identifier = (
             self.model.replace("/", ":")
@@ -110,53 +108,8 @@ class HostedProvider:
         self.attempts = 0
         self.outcome = "PREFLIGHT"
 
-    def wire(self) -> bytes:
-        p = self.package
-        if (
-            os.getenv("LLM_PROVIDER") != "groq"
-            or os.getenv("LLM_BASE_URL", BASE) != BASE
-            or self.model not in (PRIMARY, SECOND)
-            or not p.passages
-            or p != project(p)
-            or p.run_status not in ("COMPLETE", "INCOMPLETE_INSUFFICIENT_EVIDENCE")
-            or any(str(UUID(i)) != i for i in (p.case_id, p.run_id))
-        ):
-            raise ValueError("UNAPPROVED")
-        return json.dumps(
-            {
-                "model": self.model,
-                "reasoning_effort": "low",
-                "max_completion_tokens": OUTPUT,
-                "messages": [
-                    {"role": "system", "content": SYSTEM_PROMPT + INSTRUCTIONS},
-                    {"role": "user", "content": p.payload()},
-                ],
-                "response_format": {
-                    "type": "json_schema",
-                    "json_schema": {
-                        "name": "draft",
-                        "strict": True,
-                        "schema": Draft.model_json_schema(),
-                    },
-                },
-            },
-            separators=(",", ":"),
-        ).encode()
-
-    def wait_seconds(self) -> float:
-        return self.quota.reserve(len(self.wire()) + OUTPUT + 256)
-
-    async def generate_structured(
-        self, system: str, package_json: str, schema_json: str
-    ) -> str:
-        """Send one bound package. generate_draft suppresses failures."""
-        if (
-            system != SYSTEM_PROMPT
-            or package_json != self.package.payload()
-            or json.loads(schema_json) != Draft.model_json_schema()
-        ):
-            raise ValueError("UNAPPROVED")
-        wire = self.wire()
+    async def send_wire(self, wire: bytes) -> str:
+        """Shared bounded transport for approved, validated provider requests."""
         key = os.getenv("LLM_API_KEY")
         if not key or not re.fullmatch(r"[A-Za-z0-9_.-]+", key):
             raise ValueError("CREDENTIAL")
@@ -225,3 +178,65 @@ class HostedProvider:
         ):
             raise ValueError("INVALID_RESPONSE")
         return str(msg["content"])
+
+
+class HostedProvider(HostedTransport):
+    """Provider bound to an approved extractive evidence package."""
+
+    def __init__(
+        self,
+        package: EvidencePackage,
+        *,
+        quota: Quota | None = None,
+        transport: httpx.MockTransport | None = None,
+    ) -> None:
+        super().__init__(quota=quota, transport=transport)
+        self.package = package
+
+    def wire(self) -> bytes:
+        p = self.package
+        if (
+            os.getenv("LLM_PROVIDER") != "groq"
+            or os.getenv("LLM_BASE_URL", BASE) != BASE
+            or self.model not in (PRIMARY, SECOND)
+            or not p.passages
+            or p != project(p)
+            or p.run_status not in ("COMPLETE", "INCOMPLETE_INSUFFICIENT_EVIDENCE")
+            or any(str(UUID(i)) != i for i in (p.case_id, p.run_id))
+        ):
+            raise ValueError("UNAPPROVED")
+        return json.dumps(
+            {
+                "model": self.model,
+                "reasoning_effort": "low",
+                "max_completion_tokens": OUTPUT,
+                "messages": [
+                    {"role": "system", "content": SYSTEM_PROMPT + INSTRUCTIONS},
+                    {"role": "user", "content": p.payload()},
+                ],
+                "response_format": {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": "draft",
+                        "strict": True,
+                        "schema": Draft.model_json_schema(),
+                    },
+                },
+            },
+            separators=(",", ":"),
+        ).encode()
+
+    def wait_seconds(self) -> float:
+        return self.quota.reserve(len(self.wire()) + OUTPUT + 256)
+
+    async def generate_structured(
+        self, system: str, package_json: str, schema_json: str
+    ) -> str:
+        """Send one bound package. generate_draft suppresses failures."""
+        if (
+            system != SYSTEM_PROMPT
+            or package_json != self.package.payload()
+            or json.loads(schema_json) != Draft.model_json_schema()
+        ):
+            raise ValueError("UNAPPROVED")
+        return await self.send_wire(self.wire())

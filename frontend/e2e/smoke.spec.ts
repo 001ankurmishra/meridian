@@ -39,17 +39,17 @@ test("test_guided_demo_creates_investigates_and_opens_report", async ({
   expect(drafts).toBe(1);
 });
 test("test_ui_smoke_auth_boundary", async ({ page }) => {
-  const id = await createCase(page, false, false);
-  await login(page, "analyst");
+  const id = await createCase(page, false);
+  await login(page, "colleague");
   await page.goto("/cases/" + id + "/decision");
-  await expect(page.getByText(/HTTP 404/)).toBeVisible();
+  await expect(page.getByText("Review summary unavailable")).toBeVisible();
   await page.getByRole("combobox").selectOption("APPROVE");
   await page.getByText("Submit Decision").click();
   await page.getByText("Confirm decision").click();
-  await expect(page.locator("form [role=alert]")).toContainText("404");
+  await expect(page.locator("form [role=alert]")).toContainText("422");
   const audit = await (
     await page.request.get(api + "/" + id + "/audit-trail", { headers: auth() })
   ).json();
   expect(audit.case_status).toBe("OPEN");
-  expect(audit.audit_events).toEqual([]);
+  expect(audit.audit_events.map((event: {action: string}) => event.action)).toEqual(["CASE_CREATED"]);
 });

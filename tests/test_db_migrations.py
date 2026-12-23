@@ -233,11 +233,10 @@ def test_app_role_privileges_read_write(
         user_id = conn.execute(
             text(
                 "INSERT INTO users (user_id, email, role) "
-                "VALUES (gen_random_uuid(), 'test@test.com', 'analyst') "
+                "VALUES (gen_random_uuid(), 'test@test.com', 'investigator') "
                 "RETURNING user_id"
             )
         ).scalar()
-
 
     with app_role_engine.connect() as conn:
         # alerts
@@ -271,10 +270,7 @@ def test_app_role_privileges_read_write(
         conn.commit()
 
         # Test SELECT on all workflow tables
-        rw_tables = [
-            "alerts",
-            "cases", "investigation_runs"
-        ]
+        rw_tables = ["alerts", "cases", "investigation_runs"]
         for table in rw_tables:
             res = conn.execute(text(f"SELECT * FROM {table}")).fetchall()
             assert len(res) >= 1
@@ -284,8 +280,12 @@ def test_app_role_privileges_read_write(
             text("UPDATE cases SET status = 'IN_REVIEW' WHERE case_id = :case_id"),
             {"case_id": case_id},
         )
-        conn.execute(text("UPDATE investigation_runs SET created_at = NOW() "
-                          "WHERE case_id = :cid"), {"cid": case_id})
+        conn.execute(
+            text(
+                "UPDATE investigation_runs SET created_at = NOW() WHERE case_id = :cid"
+            ),
+            {"cid": case_id},
+        )
         conn.commit()
 
         # Test DELETE fails on all workflow tables
@@ -305,16 +305,17 @@ def test_app_role_privileges_read_write(
         conn.execute(text("DELETE FROM alerts WHERE alert_id=:a"), {"a": alert_id})
 
 
-
 @pytest.mark.parametrize("table", ["entities", "graph_relationships", "alerts"])
 def test_runtime_source_grants_are_minimal(app_role_engine, table):
     with app_role_engine.connect() as conn:
         for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"):
-            allowed = conn.execute(text(
-                "SELECT has_table_privilege(current_user, :table, :privilege)"
-            ), {"table": table, "privilege": privilege}).scalar_one()
-            assert allowed is (privilege == "SELECT" or
-                               (table == "alerts" and privilege == "INSERT"))
+            allowed = conn.execute(
+                text("SELECT has_table_privilege(current_user, :table, :privilege)"),
+                {"table": table, "privilege": privilege},
+            ).scalar_one()
+            assert allowed is (
+                privilege == "SELECT" or (table == "alerts" and privilege == "INSERT")
+            )
         # Exercise actual writes; an empty table must not conceal broad grants.
         with pytest.raises(Exception, match="permission denied"):
             conn.execute(text(f"UPDATE {table} SET created_at = now() WHERE false"))
@@ -323,3 +324,18 @@ def test_runtime_source_grants_are_minimal(app_role_engine, table):
             with pytest.raises(Exception, match="permission denied"):
                 conn.execute(text(f"INSERT INTO {table} DEFAULT VALUES"))
             conn.rollback()
+
+
+@pytest.mark.parametrize(
+    "obsolete", ["analyst", "senior_analyst", "admin", "compliance_manager"]
+)
+def test_only_investigator_application_role_is_allowed(superuser_engine, obsolete):
+    with superuser_engine.begin() as conn:
+        with pytest.raises(Exception, match="chk_users_role"):
+            conn.execute(
+                text(
+                    "INSERT INTO users(user_id,email,role) "
+                    "VALUES (gen_random_uuid(), :email, :role)"
+                ),
+                {"email": obsolete + "@role.test.invalid", "role": obsolete},
+            )

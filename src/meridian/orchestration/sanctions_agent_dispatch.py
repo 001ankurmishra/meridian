@@ -115,6 +115,9 @@ def run_sanctions_agent(
     investigation_run_id: uuid.UUID,
     customer_id: uuid.UUID,
     agent_run_id: uuid.UUID | None = None,
+    *,
+    watchlist_name: str = PINNED_WATCHLIST_NAME,
+    watchlist_version: str = PINNED_WATCHLIST_VERSION,
 ) -> SanctionsAgentDispatchResult:
     """Run SanctionsAgent screening and record execution via record_agent_run().
 
@@ -173,8 +176,8 @@ def run_sanctions_agent(
             try:
                 watchlist_read_result = read_watchlist_version(
                     engine,
-                    PINNED_WATCHLIST_NAME,
-                    PINNED_WATCHLIST_VERSION,
+                    watchlist_name,
+                    watchlist_version,
                 )
             except Exception as e:
                 raise _sanitize_and_classify_exception(e) from None
@@ -192,9 +195,7 @@ def run_sanctions_agent(
         except SanctionsDispatchError:
             raise
         except (WatchlistIntegrityViolation, WatchlistValidationError):
-            raise SanctionsDispatchError(
-                REASON_WATCHLIST_INTEGRITY_VIOLATION
-            ) from None
+            raise SanctionsDispatchError(REASON_WATCHLIST_INTEGRITY_VIOLATION) from None
         except NormalizationVersionMismatch:
             raise SanctionsDispatchError(
                 REASON_NORMALIZATION_VERSION_MISMATCH

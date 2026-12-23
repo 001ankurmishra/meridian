@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -38,7 +39,7 @@ def record_human_decision(
             conn.execute(
                 text(
                     """
-                SELECT case_id, status, assigned_analyst_id, closed_at
+                SELECT case_id, status, closed_at
                 FROM cases
                 WHERE case_id = :case_id
                 FOR UPDATE
@@ -76,7 +77,6 @@ def record_human_decision(
             raise UnauthorizedDecisionError("Actor is inactive.")
 
         current_status = case_row["status"]
-        assigned_analyst_id = case_row["assigned_analyst_id"]
         role = actor_row["role"]
 
         # C. Validate the requested transition BEFORE authorization
@@ -93,36 +93,8 @@ def record_human_decision(
                 f"Action {action} is invalid from status {current_status}"
             )
 
-        # D. Validate authorization
-        is_authorized = False
-        if current_status in ("OPEN", "IN_REVIEW", "CLOSED_MORE_INFO"):
-            if action in ("APPROVE", "REJECT", "ESCALATE"):
-                if role == "senior_analyst":
-                    is_authorized = True
-                elif (
-                    role == "analyst"
-                    and assigned_analyst_id is not None
-                    and str(actor_user_id) == str(assigned_analyst_id)
-                ):
-                    is_authorized = True
-            elif action == "REQUEST_MORE_INFO":
-                if (
-                    role == "analyst"
-                    and assigned_analyst_id is not None
-                    and str(actor_user_id) == str(assigned_analyst_id)
-                ):
-                    is_authorized = True
-
-        elif current_status == "ESCALATED":
-            if action in ("APPROVE", "REJECT"):
-                if role in ("senior_analyst", "compliance_manager"):
-                    is_authorized = True
-
-        if not is_authorized:
-            raise UnauthorizedDecisionError(
-                f"Actor {actor_user_id} ({role}) is not authorized for "
-                f"{action} on case {case_id} with status {current_status}"
-            )
+        if role != "investigator":
+            raise UnauthorizedDecisionError("Active investigator required.")
 
         # E. Validate required reason
         if action in ("REJECT", "REQUEST_MORE_INFO"):
@@ -132,13 +104,25 @@ def record_human_decision(
         # Bind the human action to an unambiguous persisted run while the
         # case lock excludes concurrent run admission. Retain failed history.
         runs = conn.execute(
-            text("SELECT investigation_run_id, status FROM investigation_runs "
-                 "WHERE case_id = :cid "
-                 "ORDER BY started_at DESC NULLS LAST, investigation_run_id DESC "
-                 "FOR SHARE"),
+            text(
+                "SELECT investigation_run_id, status, supersedes_run_id FROM "
+                "investigation_runs "
+                "WHERE case_id = :cid "
+                "ORDER BY started_at DESC NULLS LAST, investigation_run_id DESC "
+                "FOR SHARE"
+            ),
             {"cid": case_id},
         ).all()
-        supported = [run for run in runs if run.status != "FAILED"]
+        superseded = {
+            run.supersedes_run_id
+            for run in runs
+            if run.status != "FAILED" and run.supersedes_run_id is not None
+        }
+        supported = [
+            run
+            for run in runs
+            if run.status != "FAILED" and run.investigation_run_id not in superseded
+        ]
         if len(supported) > 1:
             raise DecisionValidationError("Ambiguous investigation history.")
         selected_run = supported[0] if supported else (runs[0] if runs else None)
@@ -147,7 +131,12 @@ def record_human_decision(
         )
         investigation_status = selected_run.status if selected_run is not None else None
 
-        if any(run.status == "IN_PROGRESS" for run in runs):
+        if any(run.status == "IN_PROGRESS" for run in runs) or conn.scalar(
+            text("""
+            SELECT 1 FROM investigation_jobs WHERE case_id=:cid AND status IN ('QUEUED','RUNNING')
+        """),
+            {"cid": case_id},
+        ):
             raise DecisionValidationError(
                 "Wait for the active investigation to finish."
             )
@@ -226,7 +215,8 @@ def record_human_decision(
         }
 
         input_summary = {
-            "requested_action": action, "reason": reason,
+            "requested_action": action,
+            "reason": reason,
             "investigation_status": investigation_status,
         }
 

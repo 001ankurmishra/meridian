@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { FileText } from "lucide-react";
 import { useCase } from "@/components/shell";
 import {
@@ -11,14 +11,27 @@ import {
   Empty,
   StatusBadge,
 } from "@/components/ui";
+import { request } from "@/lib/client";
+import { reportSchema, sameCase } from "@/lib/contracts";
+import { z } from "zod";
 import { report } from "@/features/actions";
 import { EvidencePanel } from "@/features/evidence";
+import { ReportDetails } from "@/features/report-details";
+import { downloadFile, printableReport } from "@/features/report-export";
 import { DraftPanel } from "@/features/draft";
+const historical = z.object({investigation_run_id:z.uuid(), status:z.string(), started_at:z.string(), completed_at:z.string().nullable(), configuration_version:z.number().nullable()});
 export default function ReportPage() {
-  const { id, state, update } = useCase(),
+  const { id, state, update, user } = useCase(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const [history, setHistory] = useState<z.infer<typeof historical>[]>([]);
   const r = state.report;
+  useEffect(() => {
+    if (!user.bank_id || !id || r) return;
+    let active = true;
+    report(id).then(data => { if (active) update({report: data}, 2); }).catch(e => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [user.bank_id, id, r, update]);
   return (
     <>
       <PageHeader
@@ -59,6 +72,10 @@ export default function ReportPage() {
         </button>
       </PageHeader>
       <ErrorMessage message={error} />
+      {user.bank_id && <section className="card stack"><h2>Report history</h2>
+        <button onClick={() => request(`cases/${id}/reports`, z.array(historical)).then(setHistory).catch(e => setError(e.message))}>Load report versions</button>
+        {history.map(j => <button key={j.investigation_run_id} onClick={() => request(`cases/${id}/reports/${j.investigation_run_id}`, sameCase(reportSchema,id)).then(data => update({report:data,draft:undefined})).catch(e => setError(e.message))}>{j.started_at} · {j.status.replaceAll("_"," ")} · Configuration {j.configuration_version ?? "Legacy"}</button>)}
+      </section>}
       {!r ? (
         <div className="card">
           <Empty>
@@ -69,6 +86,10 @@ export default function ReportPage() {
       ) : (
         <>
           <section className="card stack">
+            <div className="line">
+              <button className="primary" onClick={() => downloadFile(printableReport({...r, narrative: state.draft?.run_id === r.investigation_run_id ? state.draft : r.narrative}, user.bank_name ?? "Synthetic workspace"), "text/html", `meridian-report-${id}-${r.investigation_run_id}.html`)}>Download printable report</button>
+              <button className="button" onClick={() => downloadFile(JSON.stringify(r, null, 2), "application/json", `meridian-report-${id}-${r.investigation_run_id}.json`)}>Download report</button>
+            </div>
             <div className="split">
               <h2>{r.customer_name}</h2>
               <span className="badge">Synthetic</span>
@@ -79,6 +100,9 @@ export default function ReportPage() {
               Run ID · <code>{r.investigation_run_id}</code>
             </div>
             <p>{r.confidence_text}</p>
+            {r.configuration && <p>Configuration version {r.configuration.version} · {r.configuration.configuration_id}</p>}
+            {r.policy_citations && r.policy_citations.length > 0 && <details><summary>Cited policy passages ({r.policy_citations.length})</summary>{r.policy_citations.map(p => <p key={p.evidence_id}>{p.title} · {p.version} · passage {p.chunk_index} · {p.source_url_or_ref} · Evidence {p.evidence_id}</p>)}</details>}
+            {r.policy_versions && <details><summary>Policy source versions ({r.policy_versions.length})</summary>{r.policy_versions.map(p => <p key={p.document_id}>{p.title} · {p.version} · {p.source_url_or_ref}</p>)}</details>}
           </section>
           <div className="stats">
             <StatCard label="Evidence completeness">
@@ -98,15 +122,33 @@ export default function ReportPage() {
               · {r.applicable_policies.length} policies
             </StatCard>
           </div>
+          {r.evidence_integrity_issue && <Alert tone="warning">{r.evidence_integrity_issue.warning} Original status: {r.evidence_integrity_issue.original_status}</Alert>}
+          {r.subject_integrity_issue && <Alert tone="warning">{r.subject_integrity_issue.warning} Original status: {r.subject_integrity_issue.original_status}</Alert>}
+          {r.coverage?.subject && <p>Alert transaction direction: {r.coverage.subject.direction}</p>}
           {r.evidence_completeness_status !== "COMPLETE" && (
             <Alert tone="warning">
               This report does not establish a complete investigation.
             </Alert>
           )}
           <section className="card stack">
-            <h2>Summary</h2>
+            <h2>Executive summary</h2>
             <div>{r.summary}</div>
           </section>
+          {r.narrative && <section className="card stack"><h2>Advisory narrative summary</h2>{r.narrative.draft ? r.narrative.draft.summary.map(c => <p key={c.passage_id}>{c.text}</p>) : <Alert tone="warning">Narrative unavailable. The deterministic report remains available.</Alert>}</section>}
+          <ReportDetails data={r} />
+          {r.coverage && <section className="card stack">
+            <h2>Data availability and coverage</h2>
+            {r.coverage.limitations.map((warning) => <Alert key={warning} tone="warning">{warning}</Alert>)}
+            <p>Triggering transaction: {r.coverage.transaction_available ? "Available" : "Missing"}</p>
+            {r.coverage.check_outcomes && <p>Disabled checks: {Object.entries(r.coverage.check_outcomes).filter(([,status]) => status === "disabled").map(([name]) => name).join(", ") || "None"}</p>}
+            {r.coverage.skipped_checks.length > 0 && <p>Checks unavailable: {r.coverage.skipped_checks.join(", ")}</p>}
+            {r.coverage.history && <><p>Requested history: {String(r.coverage.history.requested_start)} to {String(r.coverage.history.requested_end)}</p>
+              <p>Confirmed coverage: {typeof r.coverage.history.coverage_percent === "number" ? `${r.coverage.history.coverage_percent.toFixed(1)}%` : "Unknown"}</p>
+              {Array.isArray(r.coverage.history.unconfirmed_ranges) && r.coverage.history.unconfirmed_ranges.map((range, index) => <p key={index}>Unconfirmed history: {String(range.start)} to {String(range.end)}</p>)}
+              {Array.isArray(r.coverage.history.available_after) && r.coverage.history.available_after.map((source, index) => <p key={index}>Source: {String(source.source ?? "Local record")} · {String(source.records)} historical records</p>)}</>}
+            {r.coverage.events.map((event, index) => <div className="split" key={index}><strong>{String(event.capability)} · {String(event.status)}</strong><span>{String(event.reason ?? `${event.retrieved ?? 0} records`)}</span></div>)}
+            <details><summary>Coverage and source details</summary><pre>{JSON.stringify(r.coverage, null, 2)}</pre></details>
+          </section>}
           <EvidencePanel data={r} />
           <DraftPanel key={r.investigation_run_id} data={r} />
         </>

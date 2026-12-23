@@ -46,14 +46,14 @@ def test_unauthenticated_requests(client: TestClient) -> None:
     assert res.status_code == 401
 
 
-def test_authorization_roles(
+def test_investigator_can_reach_case_intake(
     client: TestClient, superuser_engine: Engine, app_role_engine: Engine
 ) -> None:
-    analyst_uid = _seed_user(superuser_engine, "analyst")
+    analyst_uid = _seed_user(superuser_engine, "investigator")
     try:
         headers = get_auth_headers(superuser_engine, analyst_uid)
 
-        # analyst cannot create case
+        # Investigator can reach case intake; invalid source data is rejected.
         res = client.post(
             "/cases",
             json={
@@ -63,16 +63,16 @@ def test_authorization_roles(
             },
             headers=headers,
         )
-        assert res.status_code == 403
+        assert res.status_code == 422
     finally:
         _cleanup_user(superuser_engine, analyst_uid)
 
 
-def test_case_visibility_analyst(
+def test_same_bank_investigators_share_cases(
     client: TestClient, superuser_engine: Engine, app_role_engine: Engine
 ) -> None:
-    analyst_uid = _seed_user(superuser_engine, "analyst")
-    senior_uid = _seed_user(superuser_engine, "senior_analyst")
+    analyst_uid = _seed_user(superuser_engine, "investigator")
+    senior_uid = _seed_user(superuser_engine, "investigator")
     case_id = None
     try:
         analyst_headers = get_auth_headers(superuser_engine, analyst_uid)
@@ -80,11 +80,11 @@ def test_case_visibility_analyst(
 
         case_id = _seed_case(superuser_engine, "OPEN", assigned_analyst_id=senior_uid)
 
-        # analyst should get 404 for unassigned case
+        # An investigator can view a colleague’s case.
         res = client.get(f"/cases/{case_id}/audit-trail", headers=analyst_headers)
-        assert res.status_code == 404
+        assert res.status_code == 200
 
-        # senior analyst can see all cases
+        # The creating investigator also sees the case.
         res = client.get(f"/cases/{case_id}/audit-trail", headers=senior_headers)
         assert res.status_code == 200
 

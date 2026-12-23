@@ -21,7 +21,7 @@ from tests.test_human_decisions import _seed_case, _seed_user
 
 @pytest.fixture
 def case_context(superuser_engine, app_role_engine):
-    actor = _seed_user(superuser_engine, "senior_analyst")
+    actor = _seed_user(superuser_engine, "investigator")
     case = _seed_case(superuser_engine, "OPEN")
     headers = get_auth_headers(superuser_engine, actor)
     app.dependency_overrides[get_engine] = lambda: app_role_engine
@@ -102,10 +102,10 @@ def test_concurrent_http_requests_start_only_one_run(case_context, app_role_engi
     case, headers = case_context
     barrier = threading.Barrier(2)
 
-    def synchronized_start(engine, case_id):
+    def synchronized_start(engine, case_id, actor_user_id=None):
         # Both real requests have passed the old preliminary case SELECT.
         barrier.wait(timeout=10)
-        return create_investigation_run(engine, case_id)
+        return create_investigation_run(engine, case_id, actor_user_id)
 
     def request():
         with TestClient(app) as client:

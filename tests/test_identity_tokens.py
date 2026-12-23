@@ -46,7 +46,7 @@ def _cleanup_user(engine: Engine, uid: uuid.UUID) -> None:
 
 
 def test_issue_and_verify_token(superuser_engine: Engine) -> None:
-    uid = _seed_user(superuser_engine, "analyst")
+    uid = _seed_user(superuser_engine, "investigator")
     try:
         # Issue
         token = issue_token(superuser_engine, uid, ttl_hours=2, label="test")
@@ -71,7 +71,7 @@ def test_issue_and_verify_token(superuser_engine: Engine) -> None:
         info = verify_token(superuser_engine, token.plaintext_token)
         assert info is not None
         assert info.user_id == uid
-        assert info.role == "analyst"
+        assert info.role == "investigator"
 
     finally:
         _cleanup_user(superuser_engine, uid)
@@ -83,7 +83,7 @@ def test_verify_invalid_token(superuser_engine: Engine) -> None:
 
 
 def test_verify_revoked_token(superuser_engine: Engine) -> None:
-    uid = _seed_user(superuser_engine, "senior_analyst")
+    uid = _seed_user(superuser_engine, "investigator")
     try:
         token = issue_token(superuser_engine, uid)
         assert verify_token(superuser_engine, token.plaintext_token) is not None
@@ -96,7 +96,7 @@ def test_verify_revoked_token(superuser_engine: Engine) -> None:
 
 
 def test_verify_expired_token(superuser_engine: Engine) -> None:
-    uid = _seed_user(superuser_engine, "admin")
+    uid = _seed_user(superuser_engine, "investigator")
     try:
         token = issue_token(superuser_engine, uid)
 
@@ -121,7 +121,7 @@ def test_verify_expired_token(superuser_engine: Engine) -> None:
 
 
 def test_revoke_all_tokens(superuser_engine: Engine) -> None:
-    uid = _seed_user(superuser_engine, "analyst")
+    uid = _seed_user(superuser_engine, "investigator")
     try:
         token1 = issue_token(superuser_engine, uid)
         token2 = issue_token(superuser_engine, uid)

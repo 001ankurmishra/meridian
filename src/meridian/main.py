@@ -1,25 +1,63 @@
 import json
 import logging
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request, Response, status
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from meridian.api import api_router
+from meridian.api.request_limits import IntegrationRequestLimit
 from meridian.audit.safety import error_code
 from meridian.db.session import get_db
+from meridian.identity.authentication import dispose_legacy_engine
+from meridian.identity.banks import dispose_pools
 
-app = FastAPI(title="Meridian AML Copilot")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    try:
+        yield
+    finally:
+        dispose_pools()
+        dispose_legacy_engine()
+
+
+app = FastAPI(title="Meridian AML Copilot", lifespan=lifespan)
 app.include_router(api_router)
+app.add_middleware(IntegrationRequestLimit)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError) -> Response:
+    if request.url.path.startswith("/auth/"):
+        return JSONResponse(
+            status_code=422, content={"detail": "Invalid authentication request"}
+        )
+    if request.url.path.startswith(("/integrations/", "/v1/", "/settings")):
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": "Invalid request",
+                "errors": [
+                    {"field": ".".join(map(str, e["loc"])), "message": e["type"]}
+                    for e in exc.errors()
+                ],
+            },
+        )
+    return await request_validation_exception_handler(request, exc)
 
 
 @app.middleware("http")
 async def bounded_errors(
-    request: Request, call_next: Callable[[Request], Awaitable[Response]],
+    request: Request,
+    call_next: Callable[[Request], Awaitable[Response]],
 ) -> Response:
     """Never expose or log raw unexpected exceptions or request content."""
     request_id = str(uuid.uuid4())
@@ -27,15 +65,25 @@ async def bounded_errors(
         response = await call_next(request)
     except Exception as exc:
         code = error_code(exc)
-        logging.getLogger("meridian").error(json.dumps({
-            "event": "request_failed", "request_id": request_id, "code": code,
-        }))
+        logging.getLogger("meridian").error(
+            json.dumps(
+                {
+                    "event": "request_failed",
+                    "request_id": request_id,
+                    "code": code,
+                }
+            )
+        )
         response = JSONResponse(
             status_code=503 if code == "DATABASE_ERROR" else 500,
-            content={"detail": "Request could not be completed.",
-                     "code": code, "request_id": request_id},
+            content={
+                "detail": "Request could not be completed.",
+                "code": code,
+                "request_id": request_id,
+            },
         )
     response.headers["X-Request-ID"] = request_id
+    response.headers["Cache-Control"] = "private, no-store"
     return response
 
 
