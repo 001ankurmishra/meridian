@@ -26,6 +26,7 @@ from meridian.agents.transaction.errors import (
     InvalidTransactionError,
     TransactionNotFoundError,
 )
+from meridian.intake.schemas import is_unsupported_transaction_type
 
 REASON_NO_HISTORY: Final[str] = (
     "no qualifying historical transactions in the 90-day trailing window"
@@ -44,6 +45,14 @@ REASON_CURRENCY_MISMATCH: Final[str] = (
     "historical transaction currency differs from the alerted transaction currency; "
     "amounts cannot be compared"
 )
+REASON_UNSUPPORTED_TRANSACTION_TYPE: Final[str] = (
+    "alerted or historical transaction has an unsupported type "
+    "(REVERSAL, RETURN, or REFUND); deviation cannot be computed"
+)
+REASON_NON_POSITIVE_AMOUNT: Final[str] = (
+    "alerted or historical transaction has a non-positive (zero or negative) amount; "
+    "deviation cannot be computed"
+)
 
 
 @dataclass(frozen=True)
@@ -59,6 +68,7 @@ class AmountDeviationComputed:
     source_transaction_ids: tuple[uuid.UUID, ...]
     currency: str
     history_days: int = 90
+    internal_transfer_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -119,10 +129,11 @@ def compute_amount_deviation(
     ctx = nullcontext(engine) if isinstance(engine, Connection) else engine.connect()
     with ctx as conn:
         # 2. Fetch the alerted transaction
+        # Same-timestamp rule: historical baseline is strictly before occurred_at (<).
         alerted_row = conn.execute(
             text(
                 "SELECT transaction_id, source_account_id, amount, occurred_at, "
-                "currency FROM transactions WHERE transaction_id = :tid"
+                "currency, transaction_type FROM transactions WHERE transaction_id = :tid"
             ),
             {"tid": tid},
         ).fetchone()
@@ -134,6 +145,7 @@ def compute_amount_deviation(
         alerted_amount: Decimal = alerted_row[2]
         alerted_occurred_at = alerted_row[3]
         alerted_currency: str | None = alerted_row[4]
+        alerted_type: str | None = alerted_row[5]
 
         # 3. source_account_id must not be NULL
         if source_account_id is None:
@@ -157,7 +169,19 @@ def compute_amount_deviation(
 
         customer_id: uuid.UUID = customer_row[0]
 
-        # 5. Alerted currency missing
+        # 5. Alerted transaction type, amount, and currency checks
+        if is_unsupported_transaction_type(alerted_type):
+            return AmountDeviationUnknown(
+                alerted_transaction_id=tid,
+                source_account_id=source_account_id,
+                reason=REASON_UNSUPPORTED_TRANSACTION_TYPE,
+            )
+        if alerted_amount is None or alerted_amount <= 0:
+            return AmountDeviationUnknown(
+                alerted_transaction_id=tid,
+                source_account_id=source_account_id,
+                reason=REASON_NON_POSITIVE_AMOUNT,
+            )
         if alerted_currency is None or alerted_currency.strip() == "":
             return AmountDeviationUnknown(
                 alerted_transaction_id=tid,
@@ -165,12 +189,14 @@ def compute_amount_deviation(
                 reason=REASON_ALERTED_CURRENCY_MISSING,
             )
 
-        # 6. Qualifying history query
+        # 6. Qualifying history query (strictly before alerted_occurred_at)
         history_rows = conn.execute(
             text(
-                "SELECT t.transaction_id, t.amount, t.currency "
+                "SELECT t.transaction_id, t.amount, t.currency, t.transaction_type, "
+                "       dst.customer_id AS dest_customer_id "
                 "FROM transactions t "
                 "JOIN accounts a ON a.account_id = t.source_account_id "
+                "LEFT JOIN accounts dst ON dst.account_id = t.destination_account_id "
                 "WHERE a.customer_id = :customer_id "
                 "  AND t.occurred_at >= :alerted_occurred_at - (:days * INTERVAL '1 day') "
                 "  AND t.occurred_at < :alerted_occurred_at "
@@ -208,6 +234,20 @@ def compute_amount_deviation(
                 reason=REASON_CURRENCY_MISMATCH,
             )
 
+        # 9b. Reject unsupported transaction types or non-positive amounts in window
+        if any(is_unsupported_transaction_type(row[3]) for row in history_rows):
+            return AmountDeviationUnknown(
+                alerted_transaction_id=tid,
+                source_account_id=source_account_id,
+                reason=REASON_UNSUPPORTED_TRANSACTION_TYPE,
+            )
+        if any(row[1] is None or row[1] <= 0 for row in history_rows):
+            return AmountDeviationUnknown(
+                alerted_transaction_id=tid,
+                source_account_id=source_account_id,
+                reason=REASON_NON_POSITIVE_AMOUNT,
+            )
+
         # 10. Compute average in Python from returned Decimal amounts
         amounts: list[Decimal] = [row[1] for row in history_rows]
         source_ids: tuple[uuid.UUID, ...] = tuple(row[0] for row in history_rows)
@@ -223,8 +263,9 @@ def compute_amount_deviation(
 
         # 12. Compute deviation multiple
         deviation_multiple = alerted_amount / historical_average
+        internal_transfer_count = sum(1 for row in history_rows if row[4] == customer_id)
 
-        # 10. Return computed result
+        # 13. Return computed result
         return AmountDeviationComputed(
             alerted_transaction_id=tid,
             source_account_id=source_account_id,
@@ -235,4 +276,5 @@ def compute_amount_deviation(
             source_transaction_ids=source_ids,
             currency=alerted_currency,
             history_days=history_days,
+            internal_transfer_count=internal_transfer_count,
         )

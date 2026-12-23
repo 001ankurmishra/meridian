@@ -27,6 +27,7 @@ from meridian.audit.audit_events import record_audit_event
 from meridian.case_management.errors import AlertValidationError
 from meridian.config import settings
 from meridian.identity.banks import BankContext
+from meridian.intake.schemas import validate_money_currency
 from meridian.jobs import enqueue
 
 
@@ -162,26 +163,34 @@ def create_alert_and_case(
 
         # 2. Transaction existence/ownership validation (if transaction_id given)
         if transaction_id is not None:
-            tx_owned = conn.execute(
+            tx_row = conn.execute(
                 text(
-                    "SELECT 1 "
+                    "SELECT t.amount, t.currency "
                     "FROM transactions t "
                     "JOIN accounts a "
                     "  ON a.account_id = t.source_account_id "
                     "  OR a.account_id = t.destination_account_id "
                     "WHERE t.transaction_id = :transaction_id "
-                    "  AND a.customer_id = :customer_id"
+                    "  AND a.customer_id = :customer_id "
+                    "LIMIT 1"
                 ),
                 {
                     "transaction_id": transaction_id,
                     "customer_id": customer_id,
                 },
-            ).scalar()
-            if tx_owned is None:
+            ).fetchone()
+            if tx_row is None:
                 raise AlertValidationError(
                     f"Transaction {transaction_id} does not exist or does not "
                     f"belong to customer {customer_id}."
                 )
+            if tx_row[0] is not None and tx_row[1] is not None:
+                currency_err = validate_money_currency(tx_row[0], str(tx_row[1]))
+                if currency_err is not None:
+                    raise AlertValidationError(
+                        f"Transaction {transaction_id} failed currency check: "
+                        f"{currency_err}."
+                    )
 
         # 3. INSERT into alerts (RETURNING alert_id)
         returned_alert_id = conn.execute(

@@ -376,6 +376,7 @@ def test_db_backed_integration_and_overlap(superuser_engine: Engine) -> None:
         )
         from meridian.agents.transaction.beneficiary_age import compute_beneficiary_age
         from meridian.agents.transaction.transaction_velocity import (
+            TransactionVelocityComputed,
             compute_transaction_velocity,
         )
 
@@ -395,6 +396,7 @@ def test_db_backed_integration_and_overlap(superuser_engine: Engine) -> None:
             assert isinstance(result_amt, AmountDeviationComputed)
 
             result_vel = compute_transaction_velocity(superuser_engine, tx_id)
+            assert isinstance(result_vel, TransactionVelocityComputed)
             if fx["ground_truth"] == "CLEAN":
                 clean_vels.append(result_vel.transaction_count)
             elif fx["scenario_class"] == "structuring":

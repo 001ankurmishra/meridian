@@ -17,7 +17,7 @@ from meridian.agents.transaction.beneficiary_age import (
     compute_beneficiary_age,
 )
 from meridian.agents.transaction.transaction_velocity import (
-    TransactionVelocityComputed,
+    TransactionVelocityResult,
     compute_transaction_velocity,
 )
 from meridian.configuration import Parameters
@@ -46,7 +46,7 @@ class TransactionAgentDispatchResult:
 
     investigation_run_id: uuid.UUID
     result: AmountDeviationResult
-    velocity_result: TransactionVelocityComputed | None = None
+    velocity_result: TransactionVelocityResult | None = None
     beneficiary_age_result: BeneficiaryAgeResult | None = None
 
 
@@ -56,7 +56,7 @@ def _run_all_transaction_computations(
     parameters: Parameters | None = None,
 ) -> tuple[
     AmountDeviationResult,
-    TransactionVelocityComputed | None,
+    TransactionVelocityResult | None,
     BeneficiaryAgeResult | None,
 ]:
     # Amount deviation must execute first and preserve its current behavior

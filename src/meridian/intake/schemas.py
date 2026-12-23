@@ -18,6 +18,54 @@ from pydantic import (
 Kind = Literal["customer", "account", "transaction", "alert"]
 KINDS: tuple[Kind, ...] = ("customer", "account", "transaction", "alert")
 
+# ISO 4217 currencies with 0 minor units (fractional amounts rejected) and
+# 3 minor units (explicitly unsupported by the 2-decimal canonical schema).
+ZERO_DECIMAL_CURRENCIES: frozenset[str] = frozenset(
+    {
+        "BIF",
+        "CLP",
+        "DJF",
+        "GNF",
+        "ISK",
+        "JPY",
+        "KMF",
+        "KRW",
+        "PYG",
+        "RWF",
+        "UGX",
+        "UYI",
+        "VND",
+        "VUV",
+        "XAF",
+        "XOF",
+        "XPF",
+    }
+)
+THREE_DECIMAL_CURRENCIES: frozenset[str] = frozenset(
+    {"BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"}
+)
+UNSUPPORTED_TRANSACTION_TYPES: frozenset[str] = frozenset(
+    {"REVERSAL", "RETURN", "REFUND"}
+)
+
+
+def validate_money_currency(amount: Decimal, currency: str) -> str | None:
+    """Validate currency minor-unit constraints; return error message or None."""
+    code = currency.strip().upper()
+    if code in THREE_DECIMAL_CURRENCIES:
+        return f"3-decimal currency {code} is unsupported"
+    if code in ZERO_DECIMAL_CURRENCIES and amount != amount.to_integral_value():
+        return f"fractional amount not permitted for 0-decimal currency {code}"
+    return None
+
+
+def is_unsupported_transaction_type(transaction_type: str | None) -> bool:
+    """Return True for transaction types excluded from outgoing flow heuristics."""
+    return bool(
+        transaction_type is not None
+        and transaction_type.strip().upper() in UNSUPPORTED_TRANSACTION_TYPES
+    )
+
 
 def identifier(value: str) -> str:
     if any(ord(c) < 32 or ord(c) == 127 for c in value):
@@ -111,6 +159,13 @@ class Transaction(Record):
     occurred_at: Timestamp
     transaction_type: Label | None = None
     counterparty_external_ref: ExternalId | None = None
+
+    @model_validator(mode="after")
+    def valid_currency_minor_units(self) -> Self:
+        error = validate_money_currency(self.amount, self.currency)
+        if error is not None:
+            raise ValueError(error)
+        return self
 
 
 class Alert(Record):

@@ -27,6 +27,7 @@ from meridian.agents.transaction.errors import (
     InvalidTransactionError,
     TransactionNotFoundError,
 )
+from meridian.intake.schemas import is_unsupported_transaction_type
 
 REASON_NO_DESTINATION_ACCOUNT: Final[str] = (
     "transaction has no destination_account_id; beneficiary cannot be resolved"
@@ -39,6 +40,14 @@ REASON_ADDED_AT_MISSING: Final[str] = (
 )
 REASON_ADDED_AFTER_TRANSACTION: Final[str] = (
     "earliest matching beneficiary record was added after the transaction occurred"
+)
+REASON_UNSUPPORTED_TRANSACTION_TYPE: Final[str] = (
+    "alerted transaction has an unsupported type (REVERSAL, RETURN, or REFUND); "
+    "beneficiary age cannot be computed"
+)
+REASON_NON_POSITIVE_AMOUNT: Final[str] = (
+    "alerted transaction has a non-positive amount; "
+    "beneficiary age cannot be computed"
 )
 
 
@@ -112,7 +121,7 @@ def compute_beneficiary_age(
         alerted_row = conn.execute(
             text(
                 "SELECT transaction_id, source_account_id, "
-                "destination_account_id, occurred_at "
+                "destination_account_id, occurred_at, amount, transaction_type "
                 "FROM transactions WHERE transaction_id = :tid"
             ),
             {"tid": tid},
@@ -124,6 +133,8 @@ def compute_beneficiary_age(
         source_account_id = alerted_row[1]
         destination_account_id = alerted_row[2]
         alerted_occurred_at = alerted_row[3]
+        alerted_amount = alerted_row[4]
+        alerted_type: str | None = alerted_row[5]
 
         if source_account_id is None:
             raise InvalidTransactionError("transaction has no source_account_id")
@@ -138,6 +149,19 @@ def compute_beneficiary_age(
         if customer_row is None:
             raise InvalidTransactionError(
                 f"Source account {source_account_id} cannot be resolved to a customer."
+            )
+
+        if is_unsupported_transaction_type(alerted_type):
+            return BeneficiaryAgeUnknown(
+                alerted_transaction_id=tid,
+                source_account_id=source_account_id,
+                reason=REASON_UNSUPPORTED_TRANSACTION_TYPE,
+            )
+        if alerted_amount is None or alerted_amount <= 0:
+            return BeneficiaryAgeUnknown(
+                alerted_transaction_id=tid,
+                source_account_id=source_account_id,
+                reason=REASON_NON_POSITIVE_AMOUNT,
             )
 
         customer_id: uuid.UUID = customer_row[0]

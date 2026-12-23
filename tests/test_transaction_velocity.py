@@ -348,8 +348,14 @@ class TestTransactionVelocity:
             mock_conn = MagicMock()
             dummy_engine.connect.return_value.__enter__.return_value = mock_conn
             mock_conn.execute.return_value.fetchone.side_effect = [
-                ("some-txn-id", uuid.uuid4(), datetime.now(timezone.utc)),
-                None
+                (
+                    "some-txn-id",
+                    uuid.uuid4(),
+                    datetime.now(timezone.utc),
+                    Decimal("100.00"),
+                    "TRANSFER",
+                ),
+                None,
             ]
             with pytest.raises(InvalidTransactionError, match="cannot be resolved"):
                 compute_transaction_velocity(dummy_engine, uuid.uuid4())

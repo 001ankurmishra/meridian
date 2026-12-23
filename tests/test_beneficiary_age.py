@@ -488,7 +488,14 @@ class TestBeneficiaryAge:
             mock_conn = MagicMock()
             dummy_engine.connect.return_value.__enter__.return_value = mock_conn
             mock_conn.execute.return_value.fetchone.side_effect = [
-                ("some-txn-id", uuid.uuid4(), uuid.uuid4(), datetime.now(timezone.utc)),
+                (
+                    "some-txn-id",
+                    uuid.uuid4(),
+                    uuid.uuid4(),
+                    datetime.now(timezone.utc),
+                    Decimal("100.00"),
+                    "TRANSFER",
+                ),
                 None,
             ]
             with pytest.raises(InvalidTransactionError, match="cannot be resolved"):

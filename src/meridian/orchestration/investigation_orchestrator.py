@@ -430,7 +430,7 @@ def orchestrate_investigation(
         computed = {
             "amount deviation": isinstance(tx_result, AmountDeviationComputed),
             "transaction velocity": tx_outcome is not None
-            and tx_outcome.velocity_result is not None,
+            and isinstance(tx_outcome.velocity_result, TransactionVelocityComputed),
             "beneficiary age": tx_outcome is not None
             and isinstance(tx_outcome.beneficiary_age_result, BeneficiaryAgeComputed),
             "graph analysis": graph_outcome is not None
@@ -459,6 +459,22 @@ def orchestrate_investigation(
         graph_truncated = graph_outcome is not None and bool(
             graph_outcome.result.truncated
         )
+        abstention_reasons: dict[str, str] = {}
+        if tx_outcome is not None:
+            if not isinstance(tx_outcome.result, AmountDeviationComputed):
+                abstention_reasons["amount deviation"] = tx_outcome.result.reason
+            if tx_outcome.velocity_result is not None and not isinstance(
+                tx_outcome.velocity_result, TransactionVelocityComputed
+            ):
+                abstention_reasons["transaction velocity"] = (
+                    tx_outcome.velocity_result.reason
+                )
+            if tx_outcome.beneficiary_age_result is not None and not isinstance(
+                tx_outcome.beneficiary_age_result, BeneficiaryAgeComputed
+            ):
+                abstention_reasons["beneficiary age"] = (
+                    tx_outcome.beneficiary_age_result.reason
+                )
         for name, available in computed.items():
             if name in required or name not in checks or available:
                 continue
@@ -469,6 +485,10 @@ def orchestrate_investigation(
             elif name == "watchlist screening":
                 supplementary_warnings.append(
                     "Watchlist screening was not performed or unavailable; screening is non-blocking and not clearance."
+                )
+            elif name in abstention_reasons:
+                supplementary_warnings.append(
+                    f"Optional check unavailable or incomplete: {name} ({abstention_reasons[name]})."
                 )
             else:
                 supplementary_warnings.append(
@@ -484,11 +504,12 @@ def orchestrate_investigation(
                 if coverage["check_outcomes"][name] != "performed"
             ]
             for name in unavailable:
-                reason = (
-                    f"Required check truncated or unavailable: {name}"
-                    if name == "graph analysis" and graph_truncated
-                    else f"Required check unavailable or disabled: {name}"
-                )
+                if name == "graph analysis" and graph_truncated:
+                    reason = f"Required check truncated or unavailable: {name}"
+                elif name in abstention_reasons:
+                    reason = f"Required check unavailable or disabled: {name} ({abstention_reasons[name]})"
+                else:
+                    reason = f"Required check unavailable or disabled: {name}"
                 coverage["limitations"].append(reason)
             coverage["evidence_complete"] = bool(
                 subject["outgoing_checks_supported"]

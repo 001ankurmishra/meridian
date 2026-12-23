@@ -13,7 +13,7 @@ from sqlalchemy import Connection, text
 
 from meridian.audit.audit_events import record_audit_event
 from meridian.identity.banks import BankContext
-from meridian.intake.schemas import SCHEMAS, Kind, Record
+from meridian.intake.schemas import SCHEMAS, ZERO_DECIMAL_CURRENCIES, Kind, Record
 
 
 class IntakeError(ValueError):
@@ -27,7 +27,12 @@ def encode(value: Any) -> str:
 def canonical(record: Record) -> dict[str, Any]:
     data = record.model_dump(mode="json")
     if "amount" in data:
-        data["amount"] = str(Decimal(data["amount"]).quantize(Decimal("0.01")))
+        quantum = (
+            Decimal("1")
+            if str(data.get("currency") or "").upper() in ZERO_DECIMAL_CURRENCIES
+            else Decimal("0.01")
+        )
+        data["amount"] = str(Decimal(data["amount"]).quantize(quantum))
     return data
 
 
