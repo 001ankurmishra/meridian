@@ -517,3 +517,162 @@ def test_checks_share_one_repeatable_read_snapshot_against_concurrent_late_inser
     # Must NOT see the concurrently inserted transaction (velocity remains 1, only alerted tx).
     vel = next(s for s in report.risk_signals if s.signal_type == "transaction_velocity")
     assert vel.value == Decimal("1")
+
+
+def test_checks_share_one_repeatable_read_snapshot_across_graph_policy_and_watchlist(
+    app_role_engine: Engine,
+    superuser_engine: Engine,
+    loader_role_engine: Engine,
+    monkeypatch: Any,
+) -> None:
+    """Late graph edge, policy document, and customer name mutation committed after
+    TransactionAgent starts MUST NOT be visible to GraphAgent, PolicyAgent, or SanctionsAgent."""
+    from meridian.agents.policy.policy_agent import (
+        retrieve_policy_evidence as real_retrieve,
+    )
+    from meridian.agents.sanctions.reader import read_watchlist_version as real_read_wl
+    from meridian.orchestration.graph_agent_dispatch import (
+        _execute_graph_agent as real_exec_graph,
+    )
+
+    corpus = get_synthetic_watchlist_corpus()
+    ingest_watchlist_version(loader_role_engine, corpus)
+    matched_name = corpus[0].listed_name
+
+    actor = _seed_user(superuser_engine, "investigator")
+    ctx = _make_ctx(app_role_engine, monkeypatch, actor)
+    case_id, _, alert_time, job_id, refs = _seed_sender_case(
+        app_role_engine, ctx, with_job=True, with_return_edge=False, customer_name="Benign Initial Name"
+    )
+    with superuser_engine.connect() as conn:
+        subj_id = conn.scalar(
+            text("SELECT internal_id FROM intake_records WHERE kind='customer' AND external_id=:e"),
+            {"e": refs["c_subj"]},
+        )
+
+    initial_chunk_id = seed_source(superuser_engine, "document_chunks")
+    with superuser_engine.connect() as conn:
+        initial_doc_id = conn.scalar(
+            text("SELECT document_id FROM document_chunks WHERE chunk_id=:id"),
+            {"id": initial_chunk_id},
+        )
+    late_doc_id = uuid.uuid4()
+    late_tx_id: list[uuid.UUID] = []
+    seen_targets: dict[str, int] = {}
+
+    def inject_after_tx(target: Any, tid: uuid.UUID, **kwargs: Any) -> Any:
+        assert isinstance(target, Connection)
+        seen_targets["tx"] = id(target)
+        res = compute_amount_deviation(target, tid, **kwargs)
+        # Concurrent commits on separate connections BEFORE graph, policy, and sanctions execute:
+        # 1) Return transfer creating a 2-hop cycle before alert_time.
+        ret = ingest_records(
+            ctx,
+            "transaction",
+            [
+                {
+                    "external_id": f"{refs['tx_ext']}-LATE-RET",
+                    "source_account_external_id": refs["a_other"],
+                    "destination_account_external_id": refs["a_subj"],
+                    "amount": "18000.00",
+                    "currency": "USD",
+                    "occurred_at": (alert_time - timedelta(hours=1)).isoformat(),
+                }
+            ],
+            "h03-late-graph",
+            channel="csv",
+        )["records"][0]
+        late_tx_id.append(uuid.UUID(ret["internal_id"]))
+        # 2) New policy document + customer name mutated to watchlist hit.
+        with superuser_engine.begin() as sconn:
+            sconn.execute(
+                text(
+                    "INSERT INTO documents(document_id, title, document_type, version, source_url_or_ref, is_synthetic) "
+                    "VALUES (:d, 'Late Policy Doc', 'internal_policy', 'v9', 'synthetic:late', true)"
+                ),
+                {"d": late_doc_id},
+            )
+            sconn.execute(
+                text("UPDATE customers SET full_name=:n WHERE customer_id=:c"),
+                {"n": matched_name, "c": subj_id},
+            )
+        return res
+
+    def wrap_graph(target: Any, *args: Any, **kwargs: Any) -> Any:
+        assert isinstance(target, Connection)
+        seen_targets["graph"] = id(target)
+        return real_exec_graph(target, *args, **kwargs)
+
+    seen_policy_docs: list[set[uuid.UUID]] = []
+
+    def wrap_policy(session: Any, query: str, **kwargs: Any) -> Any:
+        bind = session.get_bind()
+        assert isinstance(bind, Connection)
+        seen_targets["policy"] = id(bind)
+        docs = set(session.execute(text("SELECT document_id FROM documents")).scalars())
+        seen_policy_docs.append(docs)
+        return real_retrieve(session, query, **kwargs)
+
+    def wrap_watchlist(target: Any, name: str, version: str) -> Any:
+        assert isinstance(target, Connection)
+        seen_targets["sanctions"] = id(target)
+        return real_read_wl(target, name, version)
+
+    full = _connector((alert_time - timedelta(days=90)).isoformat(), alert_time.isoformat())
+    monkeypatch.setattr("meridian.retrieval.service.load_connector", lambda _c: full)
+    with (
+        patch(
+            "meridian.orchestration.transaction_agent_dispatch.compute_amount_deviation",
+            side_effect=inject_after_tx,
+        ),
+        patch(
+            "meridian.orchestration.graph_agent_dispatch._execute_graph_agent",
+            side_effect=wrap_graph,
+        ),
+        patch(
+            "meridian.orchestration.policy_agent_dispatch.retrieve_policy_evidence",
+            side_effect=wrap_policy,
+        ),
+        patch(
+            "meridian.orchestration.sanctions_agent_dispatch.read_watchlist_version",
+            side_effect=wrap_watchlist,
+        ),
+    ):
+        status = orchestrate_investigation(
+            app_role_engine,
+            case_id,
+            bank_context=ctx,
+            authorized_by=actor,
+            job_id=job_id,
+            job_attempt=1,
+        )
+
+    assert status in ("COMPLETE", "INCOMPLETE_INSUFFICIENT_EVIDENCE")
+    assert set(seen_targets.keys()) == {"tx", "graph", "policy", "sanctions"}
+    assert len(set(seen_targets.values())) == 1  # All 4 agents shared the EXACT same Connection!
+
+    with app_role_engine.connect() as conn:
+        run_id = conn.scalar(
+            text("SELECT investigation_run_id FROM investigation_runs WHERE case_id=:c"),
+            {"c": case_id},
+        )
+        cycle_rows = conn.execute(
+            text("SELECT signal_type FROM risk_signals WHERE investigation_run_id=:r"),
+            {"r": run_id},
+        ).scalars().all()
+        screening_outcome = conn.scalar(
+            text("SELECT outcome FROM screening_results WHERE investigation_run_id=:r"),
+            {"r": run_id},
+        )
+    # GraphAgent MUST NOT see the late return-edge cycle.
+    assert "graph_cycle" not in cycle_rows
+    # PolicyAgent MUST see initial_doc_id but NOT late_doc_id.
+    assert seen_policy_docs and initial_doc_id in seen_policy_docs[0]
+    assert late_doc_id not in seen_policy_docs[0]
+    # SanctionsAgent MUST NOT see the mutated watchlist-matching customer name.
+    assert screening_outcome == "NO_CANDIDATE_MATCH"
+    assert late_tx_id
+
+    # Clean up the extra late document row so autouse teardown stays clean.
+    with superuser_engine.begin() as conn:
+        conn.execute(text("DELETE FROM documents WHERE document_id=:d"), {"d": late_doc_id})

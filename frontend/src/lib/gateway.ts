@@ -270,7 +270,7 @@ export async function gateway(req: NextRequest, parts: string[]) {
     const result = schema.safeParse(parsed);
     if (!result.success) return reply(422);
     body = JSON.stringify(result.data);
-  } else if (req.method === "POST") {
+  } else if (req.method === "POST" && !login) {
     const raw = await readBoundedBody(64 * 1024, true);
     if (raw instanceof NextResponse) return raw;
     body = raw || undefined;
