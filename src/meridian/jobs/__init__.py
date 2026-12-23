@@ -2,12 +2,14 @@
 
 """Bank-local durable investigation submission and status."""
 
+from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import Connection, text
 
+from meridian.audit.audit_events import record_audit_event
 from meridian.configuration import Parameters, configuration, policy_selection
 from meridian.identity.banks import BankContext
 from meridian.orchestration.errors import InvestigationError
@@ -92,6 +94,23 @@ def enqueue(
         )
         .mappings()
         .one()
+    )
+    record_audit_event(
+        conn,
+        case_id=case_id,
+        actor_type="human" if context.kind == "employee" else "system",
+        actor_id=str(context.identity_id),
+        action="INVESTIGATION_JOB_ENQUEUED",
+        input_summary={
+            "followup": followup,
+            "authorized_by": str(authorized_by) if authorized_by else None,
+        },
+        output_summary={
+            "job_id": str(identifier),
+            "configuration_id": str(config["configuration_id"]),
+            "policy_document_ids": [str(p) for p in selection],
+        },
+        occurred_at=datetime.now(timezone.utc),
     )
     return dict(row)
 

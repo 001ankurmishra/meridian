@@ -32,6 +32,9 @@ const result = z.object({
   errors: z.array(z.object({ row: z.number(), field: z.string(), message: z.string() })),
   batch_id: z.uuid().optional(), template_id: z.uuid().optional(), receipt: z.uuid().optional(),
 });
+const abandoned = z.object({
+  batch_id: z.uuid(), abandoned: z.literal(true), abandoned_at: z.string(),
+});
 const history = z.array(z.object({
   batch_id: z.uuid(), source: z.string(), format: z.string(), kind,
   completed_at: z.string(), summary: result.omit({ records: true }), employee_id: z.uuid(),
@@ -71,7 +74,7 @@ export default function Imports() {
   const [mapped, setMapped] = useState<z.infer<typeof mapping>>({}), [name, setName] = useState("");
   const [review, setReview] = useState<Result>(), [imported, setImported] = useState<Result>();
   const [jobs, setJobs] = useState<z.infer<typeof history>>([]), [saved, setSaved] = useState<z.infer<typeof template>[]>([]);
-  const [expanded, setExpanded] = useState(""), [historyResult, setHistoryResult] = useState<Result>(), [pending, setPending] = useState(false), [error, setError] = useState("");
+  const [expanded, setExpanded] = useState(""), [historyResult, setHistoryResult] = useState<Result>(), [pending, setPending] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
 
   async function refresh() {
     const [jobs, saved] = await Promise.all([request("imports", history), request("imports/templates", z.array(template))]);
@@ -83,7 +86,7 @@ export default function Imports() {
       .catch(e => setError(e.message));
   }, []);
   async function perform(operation: () => Promise<void>) {
-    setPending(true); setError("");
+    setPending(true); setError(""); setNotice("");
     try { await operation(); } catch (e) { setError((e as Error).message); }
     finally { setPending(false); }
   }
@@ -98,6 +101,7 @@ export default function Imports() {
   return <>
     <PageHeader title="Data imports" text="Upload synthetic source records, review field mappings and confirm bank-local imports." />
     <ErrorMessage message={error} />
+    {notice && <div className="notice">{notice}</div>}
     <section className="card stack">
       <h2>Upload source file</h2>
       <Field label="CSV or Excel (.xlsx) file"><input type="file" accept=".csv,.xlsx" disabled={pending}
@@ -122,6 +126,11 @@ export default function Imports() {
         const selected = kind.safeParse(e.target.value);
         if (selected.success) void perform(() => propose(stage.batch_id, selected.data));
       }}><option value="" disabled>Select record type</option>{kind.options.map(k => <option key={k}>{k}</option>)}</select></Field>
+      {!imported && <button type="button" disabled={pending} onClick={() => perform(async () => {
+        await request("imports/" + stage.batch_id + "/abandon", abandoned, "POST");
+        setStage(undefined); setType(""); setSuggestion(undefined); setMapped({}); clearReview();
+        setNotice("Staged upload abandoned and cleared.");
+      })}>Abandon upload</button>}
     </section>}
     {stage && suggestion && <section className="card stack">
       <h2>Review field mappings</h2>

@@ -18,7 +18,7 @@ const search = z.strictObject({
 });
 const decision = z.strictObject({
   action: z.enum(["APPROVE", "REJECT", "ESCALATE", "REQUEST_MORE_INFO"]),
-  reason: z.string().optional(),
+  reason: z.string().max(2000).optional(),
 });
 const name = "meridian-session";
 const lifetime = 1800;
@@ -55,7 +55,7 @@ export function target(parts: string[], method: string) {
   }
   if (root === "jobs" && parts.length === 2 && uuid.safeParse(id).success && method === "GET") return "/" + parts.join("/");
   if (root === "cases" && uuid.safeParse(id).success && parts.length === 4 && operation === "reports" && uuid.safeParse(run).success && method === "GET") return "/" + parts.join("/");
-  if (root === "cases" && uuid.safeParse(id).success && parts.length === 5 && operation === "reports" && uuid.safeParse(run).success && last === "retry-narrative" && method === "POST") return "/" + parts.join("/");
+  if (root === "cases" && uuid.safeParse(id).success && parts.length === 5 && operation === "reports" && uuid.safeParse(run).success && ["retry-narrative", "export"].includes(last) && method === "POST") return "/" + parts.join("/");
   if (root === "integrations") {
     if (parts.length === 2 && method === "GET" && ["credentials", "activity", "connector"].includes(id)) return "/" + parts.join("/");
     if (parts.length === 2 && method === "POST" && ["templates", "connector"].includes(id)) return "/" + parts.join("/");
@@ -70,7 +70,7 @@ export function target(parts: string[], method: string) {
     if (parts.length === 3 && ["case", "history"].includes(id) && method === "GET" && uuid.safeParse(operation).success)
       return "/" + parts.join("/");
     if (parts.length === 3 && method === "POST" && uuid.safeParse(id).success &&
-        ["suggest", "validate", "confirm"].includes(operation)) return "/" + parts.join("/");
+        ["suggest", "validate", "confirm", "abandon"].includes(operation)) return "/" + parts.join("/");
     return null;
   }
   if (root !== "cases" || !uuid.safeParse(id).success) return null;

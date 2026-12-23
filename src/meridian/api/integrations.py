@@ -2,6 +2,7 @@
 """Employee-managed credentials and independently authenticated bank API."""
 
 import hashlib
+import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
@@ -36,6 +37,7 @@ from meridian.retrieval.connector import (
 )
 from meridian.retrieval.service import Retrieval
 
+logger = logging.getLogger("meridian")
 router = APIRouter(prefix="/integrations")
 external = APIRouter(prefix="/v1")
 Scope = Literal["submit", "read", "investigate"]
@@ -422,22 +424,43 @@ def authenticate(
         or not credentials
         or not credentials.credentials.startswith("mrd_")
     ):
+        logger.warning("integration_auth_failed reason=unknown_token")
         raise HTTPException(401, "Invalid integration credentials")
+    digest = hashlib.sha256(credentials.credentials.encode()).digest()
     with directory_engine().connect() as conn:
         row = conn.execute(
             text("""
             SELECT
               b.bank_id,b.display_name,b.database_name,m.identity_id,m.email,m.kind,
-                   c.credential_id,c.expires_at,c.created_by,c.scopes
+                   c.credential_id,c.expires_at,c.created_by,c.scopes,
+                   c.revoked_at,m.is_active,m.is_verified
             FROM integration_credentials c JOIN bank_memberships m USING(identity_id)
-            JOIN banks b USING(bank_id) WHERE c.token_hash=:digest AND c.revoked_at
-              IS NULL
-              AND c.expires_at > now()
-              AND m.kind='integration' AND m.is_active AND m.is_verified
+            JOIN banks b USING(bank_id) WHERE c.token_hash=:digest
         """),
-            {"digest": hashlib.sha256(credentials.credentials.encode()).digest()},
+            {"digest": digest},
         ).one_or_none()
     if row is None:
+        logger.warning("integration_auth_failed reason=unknown_token")
+        raise HTTPException(401, "Invalid integration credentials")
+    now = datetime.now(timezone.utc)
+    reason: str | None = None
+    if row[10] is not None:
+        reason = "revoked"
+    elif row[7] <= now:
+        reason = "expired"
+    elif row[5] != "integration" or not row[11] or not row[12]:
+        reason = "identity_inactive"
+    if reason is not None:
+        cred_id = row[6]
+        if allowed("audit-integ-auth-fail", f"{cred_id}:{reason}", 1, 60):
+            with directory_engine().begin() as conn:
+                audit_identity(
+                    conn,
+                    row[3],
+                    "INTEGRATION_CREDENTIAL_REJECTED",
+                    str(row[3]),
+                    {"credential_id": str(cred_id), "reason": reason},
+                )
         raise HTTPException(401, "Invalid integration credentials")
     if not allowed("integration", str(row[3]), 120):
         raise HTTPException(
@@ -469,6 +492,21 @@ def authenticate(
 
 
 def submit(integration: Integration, batch: Batch) -> dict[str, Any]:
+    def record_in_txn(action: str) -> Any:
+        def _write(conn: Any, res: dict[str, Any]) -> None:
+            record_audit_event(
+                conn,
+                case_id=None,
+                actor_type="system",
+                actor_id=str(integration.context.identity_id),
+                action=action,
+                input_summary={"credential_id": str(integration.context.session_id)},
+                output_summary={"batch_id": res.get("batch_id"), "kind": batch.kind},
+                occurred_at=datetime.now(timezone.utc),
+            )
+
+        return _write
+
     try:
         rows = normalize_rows(integration.context, batch)
         result = ingest_records(
@@ -480,6 +518,7 @@ def submit(integration: Integration, batch: Batch) -> dict[str, Any]:
             raw_rows=batch.records,
             template_id=batch.template_id,
             channel="api",
+            extra_audit=record_in_txn("INTEGRATION_SUBMITTED"),
         )
     except IntakeError as exc:
         result = ingest_records(
@@ -490,16 +529,9 @@ def submit(integration: Integration, batch: Batch) -> dict[str, Any]:
             authorized_by=integration.owner,
             channel="api",
             validation_errors=[{"row": 0, "field": "mapping", "message": str(exc)}],
-        )
-        integration.audit(
-            "INTEGRATION_VALIDATION_FAILED",
-            {"kind": batch.kind, "batch_id": result["batch_id"]},
+            extra_audit=record_in_txn("INTEGRATION_VALIDATION_FAILED"),
         )
         raise HTTPException(422, result) from exc
-    integration.audit(
-        "INTEGRATION_SUBMITTED",
-        {"batch_id": result.get("batch_id"), "kind": batch.kind},
-    )
     if result["errors"]:
         conflict = any(
             "conflicting external identifier" in error["message"]

@@ -180,6 +180,15 @@ def login(email: str, password: str, code: str) -> str | None:
     email_digest = hashlib.sha256(normalized.encode()).hexdigest()
     # Consume per-email budget BEFORE querying credentials or running scrypt.
     if not allowed("login-email", normalized, 10, 60):
+        if allowed("audit-login-rl", normalized, 1, 60):
+            with directory_engine().begin() as rl_conn:
+                audit_identity(
+                    rl_conn,
+                    UUID(int=0),
+                    "LOGIN_RATE_LIMITED",
+                    "rate_limited",
+                    {"email_sha256": email_digest},
+                )
         raise LoginRateLimited()
     with directory_engine().begin() as conn:
         row = (

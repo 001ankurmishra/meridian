@@ -96,7 +96,9 @@ def record_human_decision(
         if role != "investigator":
             raise UnauthorizedDecisionError("Active investigator required.")
 
-        # E. Validate required reason
+        # E. Validate required reason and bound length (readable reason retained in audit)
+        if reason is not None and len(reason) > 2000:
+            raise DecisionValidationError("Reason must be at most 2000 characters.")
         if action in ("REJECT", "REQUEST_MORE_INFO"):
             if reason is None or not reason.strip():
                 raise DecisionValidationError(f"Reason is required for action {action}")

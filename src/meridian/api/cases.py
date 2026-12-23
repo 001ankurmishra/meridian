@@ -73,7 +73,7 @@ class DecisionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     action: str
-    reason: Optional[str] = None
+    reason: Optional[str] = Field(default=None, max_length=2000)
 
 
 class CaseSearchRequest(BaseModel):

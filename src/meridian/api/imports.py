@@ -139,6 +139,63 @@ def templates(context: BankContext = Depends(employee)) -> Any:
         ]
 
 
+def _expire_stale_batches(
+    context: BankContext, batch_id: UUID | None = None
+) -> None:
+    """Expire unconfirmed staged batches older than 24h in a committed transaction."""
+    where_target = "AND batch_id=:id" if batch_id is not None else ""
+    params: dict[str, Any] = {"id": batch_id} if batch_id is not None else {}
+    with context.engine().begin() as conn:
+        lock_intake(conn)
+        expired = list(
+            conn.execute(
+                text(f"""
+                UPDATE intake_batches
+                SET abandoned_at = now(),
+                    rows = CASE
+                        WHEN EXISTS (
+                            SELECT 1 FROM intake_occurrences o
+                            WHERE o.batch_id = intake_batches.batch_id
+                        ) THEN rows
+                        ELSE '[]'::jsonb
+                    END,
+                    validation = CASE
+                        WHEN EXISTS (
+                            SELECT 1 FROM intake_occurrences o
+                            WHERE o.batch_id = intake_batches.batch_id
+                        ) THEN validation
+                        ELSE NULL
+                    END
+                WHERE completed_at IS NULL
+                  AND abandoned_at IS NULL
+                  AND created_at < now() - interval '24 hours'
+                  {where_target}
+                RETURNING batch_id,
+                    NOT EXISTS (
+                        SELECT 1 FROM intake_occurrences o
+                        WHERE o.batch_id = intake_batches.batch_id
+                    ) AS rows_cleared
+            """),
+                params,
+            ).all()
+        )
+        if expired:
+            record_audit_event(
+                conn,
+                case_id=None,
+                actor_type="system",
+                actor_id=str(context.identity_id),
+                action="IMPORT_BATCH_EXPIRED",
+                input_summary={"trigger": "staged_upload_check"},
+                output_summary={
+                    "expired_count": len(expired),
+                    "rows_cleared_count": sum(1 for r in expired if r.rows_cleared),
+                    "batch_ids": [str(r.batch_id) for r in expired[:25]],
+                },
+                occurred_at=datetime.now(timezone.utc),
+            )
+
+
 @router.post("/upload")
 async def upload(request: Request, context: BankContext = Depends(employee)) -> Any:
     if not await run_in_threadpool(allowed, "upload", str(context.identity_id), 12):
@@ -168,15 +225,35 @@ async def upload(request: Request, context: BankContext = Depends(employee)) -> 
         raise invalid(exc) from exc
     batch_id = uuid4()
     digest = hashlib.sha256(raw).hexdigest()
+    await run_in_threadpool(_expire_stale_batches, context)
     with context.engine().begin() as conn:
         lock_intake(conn)
-        pending = conn.scalar(
-            text("SELECT count(*) FROM intake_batches WHERE completed_at IS NULL")
+        pending_bank = conn.scalar(
+            text(
+                "SELECT count(*) FROM intake_batches "
+                "WHERE completed_at IS NULL AND abandoned_at IS NULL "
+                "AND created_at >= now() - interval '24 hours'"
+            )
         )
-        if pending is not None and pending >= 25:
+        if pending_bank is not None and pending_bank >= 25:
             raise HTTPException(
                 429,
                 "Bank staged upload limit exceeded",
+                headers={"Retry-After": "60"},
+            )
+        pending_user = conn.scalar(
+            text(
+                "SELECT count(*) FROM intake_batches "
+                "WHERE completed_at IS NULL AND abandoned_at IS NULL "
+                "AND created_at >= now() - interval '24 hours' "
+                "AND employee_id=:employee"
+            ),
+            {"employee": context.identity_id},
+        )
+        if pending_user is not None and pending_user >= 10:
+            raise HTTPException(
+                429,
+                "User staged upload limit exceeded",
                 headers={"Retry-After": "60"},
             )
         conn.execute(
@@ -196,6 +273,21 @@ async def upload(request: Request, context: BankContext = Depends(employee)) -> 
                 "rows": encode(rows),
             },
         )
+        record_audit_event(
+            conn,
+            case_id=None,
+            actor_type="human",
+            actor_id=str(context.identity_id),
+            action="IMPORT_BATCH_UPLOADED",
+            input_summary={
+                "batch_id": str(batch_id),
+                "format": format_,
+                "row_count": len(rows),
+                "digest": digest,
+            },
+            output_summary={"source": filename},
+            occurred_at=datetime.now(timezone.utc),
+        )
     return {
         "batch_id": batch_id,
         "format": format_,
@@ -208,12 +300,62 @@ async def upload(request: Request, context: BankContext = Depends(employee)) -> 
     }
 
 
+@router.post("/{batch_id}/abandon")
+def abandon(batch_id: UUID, context: BankContext = Depends(employee)) -> Any:
+    with context.engine().begin() as conn:
+        lock_intake(conn)
+        batch = stage(conn, batch_id, context, lock=True)
+        if batch["completed_at"] is not None:
+            raise HTTPException(409, "Upload was already imported")
+        if batch["abandoned_at"] is not None:
+            return {
+                "batch_id": str(batch_id),
+                "abandoned": True,
+                "abandoned_at": batch["abandoned_at"],
+            }
+        has_occ = bool(
+            conn.scalar(
+                text("SELECT 1 FROM intake_occurrences WHERE batch_id=:id LIMIT 1"),
+                {"id": batch_id},
+            )
+        )
+        updated = conn.execute(
+            text("""
+            UPDATE intake_batches
+            SET abandoned_at = now(),
+                rows = CASE WHEN :keep THEN rows ELSE '[]'::jsonb END,
+                validation = CASE WHEN :keep THEN validation ELSE NULL END
+            WHERE batch_id = :id
+            RETURNING abandoned_at
+        """),
+            {"id": batch_id, "keep": has_occ},
+        ).scalar_one()
+        record_audit_event(
+            conn,
+            case_id=None,
+            actor_type="human",
+            actor_id=str(context.identity_id),
+            action="IMPORT_BATCH_ABANDONED",
+            input_summary={"batch_id": str(batch_id)},
+            output_summary={"source": batch["source"], "rows_cleared": not has_occ},
+            occurred_at=datetime.now(timezone.utc),
+        )
+    return {
+        "batch_id": str(batch_id),
+        "abandoned": True,
+        "abandoned_at": updated,
+    }
+
+
 @router.post("/{batch_id}/suggest")
 async def suggestions(
     batch_id: UUID, data: SuggestRequest, context: BankContext = Depends(employee)
 ) -> Any:
+    await run_in_threadpool(_expire_stale_batches, context, batch_id)
     with context.engine().connect() as conn:
         batch = stage(conn, batch_id, context)
+        if batch["abandoned_at"] is not None:
+            raise HTTPException(409, "Upload was abandoned or expired")
         previous = (
             conn.execute(
                 text("""
@@ -263,11 +405,14 @@ def validate(
     name = data.template_name.strip()
     if not name:
         raise HTTPException(422, "Mapping name is required")
+    _expire_stale_batches(context, batch_id)
     with context.engine().begin() as conn:
         lock_intake(conn)
         batch = stage(conn, batch_id, context, lock=True)
         if batch["completed_at"]:
             raise HTTPException(409, "Upload was already imported")
+        if batch["abandoned_at"] is not None:
+            raise HTTPException(409, "Upload was abandoned or expired")
         try:
             rows = mapped_rows(data.kind, batch["headers"], batch["rows"], data.mapping)
         except IntakeError as exc:
@@ -358,9 +503,12 @@ def confirm(
             "Import confirmation rate limit exceeded",
             headers={"Retry-After": "60"},
         )
+    _expire_stale_batches(context, batch_id)
     with context.engine().begin() as conn:
         lock_intake(conn)
         batch = stage(conn, batch_id, context, lock=True)
+        if batch["abandoned_at"] is not None:
+            raise HTTPException(409, "Upload was abandoned or expired")
         validation = batch["validation"]
         if validation is None or validation.get("receipt") != str(data.receipt):
             raise HTTPException(

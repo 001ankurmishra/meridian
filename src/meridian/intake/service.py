@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections.abc import Callable
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, cast
@@ -334,6 +335,7 @@ def ingest_records(
     template_id: UUID | None = None,
     channel: str = "canonical",
     validation_errors: list[dict[str, Any]] | None = None,
+    extra_audit: Callable[[Connection, dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Shared entry point for bank-verified callers; all-or-nothing batch."""
     if context.kind != "employee" and authorized_by is None:
@@ -425,4 +427,6 @@ def ingest_records(
             },
             occurred_at=datetime.now(timezone.utc),
         )
+        if extra_audit is not None:
+            extra_audit(conn, result)
         return result

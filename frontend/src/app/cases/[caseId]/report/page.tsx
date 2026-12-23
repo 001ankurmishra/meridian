@@ -21,6 +21,7 @@ import { ReportDetails } from "@/features/report-details";
 import { downloadFile, printableReport } from "@/features/report-export";
 import { DraftPanel } from "@/features/draft";
 const historical = z.object({investigation_run_id:z.uuid(), status:z.string(), started_at:z.string(), completed_at:z.string().nullable(), configuration_version:z.number().nullable()});
+const exportReceipt = z.object({ exported: z.literal(true), format: z.enum(["html", "json"]) });
 export default function ReportPage() {
   const { id, state, update, user } = useCase(),
     [busy, setBusy] = useState(false),
@@ -88,8 +89,20 @@ export default function ReportPage() {
         <>
           <section className="card stack">
             <div className="line">
-              <button className="primary" onClick={() => downloadFile(printableReport({...r, narrative: state.draft?.run_id === r.investigation_run_id ? state.draft : r.narrative}, user.bank_name ?? "Synthetic workspace"), "text/html", `meridian-report-${id}-${r.investigation_run_id}.html`)}>Download printable report</button>
-              <button className="button" onClick={() => downloadFile(JSON.stringify(r, null, 2), "application/json", `meridian-report-${id}-${r.investigation_run_id}.json`)}>Download report</button>
+              <button className="primary" disabled={busy} onClick={async () => {
+                setError("");
+                try {
+                  await request(`cases/${id}/reports/${r.investigation_run_id}/export`, exportReceipt, "POST", { format: "html" });
+                  downloadFile(printableReport({...r, narrative: state.draft?.run_id === r.investigation_run_id ? state.draft : r.narrative}, user.bank_name ?? "Synthetic workspace"), "text/html", `meridian-report-${id}-${r.investigation_run_id}.html`);
+                } catch (e) { setError((e as Error).message); }
+              }}>Download printable report</button>
+              <button className="button" disabled={busy} onClick={async () => {
+                setError("");
+                try {
+                  await request(`cases/${id}/reports/${r.investigation_run_id}/export`, exportReceipt, "POST", { format: "json" });
+                  downloadFile(JSON.stringify(r, null, 2), "application/json", `meridian-report-${id}-${r.investigation_run_id}.json`);
+                } catch (e) { setError((e as Error).message); }
+              }}>Download report</button>
             </div>
             <div className="split">
               <h2>{r.customer_name}</h2>

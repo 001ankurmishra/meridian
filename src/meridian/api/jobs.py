@@ -1,14 +1,25 @@
 # ruff: noqa: E501
 """Authenticated bank-local status and persistent notification endpoints."""
 
-from typing import Any
+from datetime import datetime, timezone
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import text
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import Engine, text
 
+from meridian.api.cases import get_engine
 from meridian.api.imports import employee
+from meridian.audit.audit_events import record_audit_event
+from meridian.identity.access import (
+    VIEW_REPORT_ROLES,
+    enforce_case_visibility,
+    enforce_route_role,
+)
+from meridian.identity.authentication import get_current_user
 from meridian.identity.banks import BankContext
+from meridian.identity.tokens import TokenInfo
 from meridian.jobs import receipt
 
 router = APIRouter()
@@ -176,6 +187,46 @@ def historical_report(
     if not exists:
         raise HTTPException(404, "Report not found")
     return assemble_report(context.engine(), run_id)
+
+
+class ReportExportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    format: Literal["html", "json"]
+
+
+@router.post("/cases/{case_id}/reports/{run_id}/export")
+def export_report_audit(
+    case_id: UUID,
+    run_id: UUID,
+    data: ReportExportRequest,
+    engine: Engine = Depends(get_engine),
+    current_user: TokenInfo = Depends(get_current_user),
+) -> Any:
+    enforce_case_visibility(engine, current_user, case_id)
+    enforce_route_role(current_user, VIEW_REPORT_ROLES)
+    with engine.begin() as conn:
+        exists = conn.scalar(
+            text("""
+            SELECT 1 FROM investigation_runs
+            WHERE case_id=:case AND investigation_run_id=:run
+              AND status IN ('COMPLETE','INCOMPLETE_INSUFFICIENT_EVIDENCE')
+        """),
+            {"case": case_id, "run": run_id},
+        )
+        if not exists:
+            raise HTTPException(404, "Report not found")
+        record_audit_event(
+            conn,
+            case_id=case_id,
+            actor_type="human",
+            actor_id=str(current_user.user_id),
+            action="REPORT_EXPORTED",
+            input_summary={"format": data.format},
+            output_summary={"exported": True},
+            occurred_at=datetime.now(timezone.utc),
+            investigation_run_id=run_id,
+        )
+    return {"exported": True, "format": data.format}
 
 
 @router.post("/cases/{case_id}/reports/{run_id}/retry-narrative")
