@@ -14,13 +14,46 @@ from meridian.jobs import receipt
 router = APIRouter()
 
 
+def _coverage_fields(
+    run_status: str | None, coverage: dict[str, Any] | None
+) -> dict[str, Any]:
+    from meridian.orchestration.investigation_orchestrator import derive_coverage_status
+
+    history = coverage.get("history") if isinstance(coverage, dict) else None
+    coverage_complete = (
+        history.get("complete")
+        if isinstance(history, dict) and isinstance(history.get("complete"), bool)
+        else None
+    )
+    coverage_status = (
+        str(coverage["coverage_status"])
+        if isinstance(coverage, dict) and coverage.get("coverage_status")
+        else (derive_coverage_status(coverage) if coverage is not None else None)
+    )
+    return {
+        "evidence_completeness_status": run_status,
+        "coverage_complete": coverage_complete,
+        "coverage_status": coverage_status,
+    }
+
+
+def _enrich_job(row: dict[str, Any]) -> dict[str, Any]:
+    result = receipt(row)
+    result.update(_coverage_fields(row.get("run_status"), row.get("run_coverage")))
+    return result
+
+
 def status(context: BankContext, job_id: UUID) -> dict[str, Any]:
     with context.engine().connect() as conn:
         row = (
             conn.execute(
-                text(
-                    "SELECT * FROM investigation_jobs WHERE job_id=:id AND bank_id=:bank"
-                ),
+                text("""
+                SELECT j.*, r.status AS run_status, c.coverage AS run_coverage
+                FROM investigation_jobs j
+                LEFT JOIN investigation_runs r ON r.investigation_run_id=j.run_id
+                LEFT JOIN investigation_coverage c ON c.investigation_run_id=j.run_id
+                WHERE j.job_id=:id AND j.bank_id=:bank
+            """),
                 {"id": job_id, "bank": context.bank_id},
             )
             .mappings()
@@ -28,7 +61,7 @@ def status(context: BankContext, job_id: UUID) -> dict[str, Any]:
         )
         if row is None:
             raise HTTPException(404, "Job not found")
-        return receipt(dict(row))
+        return _enrich_job(dict(row))
 
 
 @router.get("/jobs/{job_id}")
@@ -44,11 +77,15 @@ def case_jobs(case_id: UUID, context: BankContext = Depends(employee)) -> Any:
         ):
             raise HTTPException(404, "Case not found")
         return [
-            receipt(dict(row))
+            _enrich_job(dict(row))
             for row in conn.execute(
                 text("""
-            SELECT * FROM investigation_jobs WHERE case_id=:id AND bank_id=:bank
-            ORDER BY created_at DESC
+            SELECT j.*, r.status AS run_status, c.coverage AS run_coverage
+            FROM investigation_jobs j
+            LEFT JOIN investigation_runs r ON r.investigation_run_id=j.run_id
+            LEFT JOIN investigation_coverage c ON c.investigation_run_id=j.run_id
+            WHERE j.case_id=:id AND j.bank_id=:bank
+            ORDER BY j.created_at DESC
         """),
                 {"id": case_id, "bank": context.bank_id},
             ).mappings()
@@ -58,18 +95,26 @@ def case_jobs(case_id: UUID, context: BankContext = Depends(employee)) -> Any:
 @router.get("/notifications")
 def notifications(context: BankContext = Depends(employee)) -> Any:
     with context.engine().connect() as conn:
-        return [
-            dict(row)
-            for row in conn.execute(
-                text("""
-            SELECT j.job_id,j.case_id,j.status,j.identity_id,j.bank_id,n.created_at,
-              r.read_at FROM investigation_notifications n JOIN investigation_jobs j USING(job_id)
+        items = []
+        for row in conn.execute(
+            text("""
+            SELECT j.job_id,j.case_id,j.status,j.identity_id,j.bank_id,j.run_id,
+              n.created_at,r.read_at,ir.status AS run_status,cov.coverage AS run_coverage
+            FROM investigation_notifications n
+            JOIN investigation_jobs j USING(job_id)
             LEFT JOIN investigation_notification_reads r ON r.job_id=n.job_id AND r.employee_id=:employee
+            LEFT JOIN investigation_runs ir ON ir.investigation_run_id=j.run_id
+            LEFT JOIN investigation_coverage cov ON cov.investigation_run_id=j.run_id
             WHERE j.bank_id=:bank ORDER BY n.created_at DESC LIMIT 100
         """),
-                {"employee": context.identity_id, "bank": context.bank_id},
-            ).mappings()
-        ]
+            {"employee": context.identity_id, "bank": context.bank_id},
+        ).mappings():
+            data = dict(row)
+            run_status = data.pop("run_status", None)
+            run_coverage = data.pop("run_coverage", None)
+            data.update(_coverage_fields(run_status, run_coverage))
+            items.append(data)
+        return items
 
 
 @router.post("/notifications/{job_id}/read")
@@ -185,10 +230,14 @@ def dashboard(context: BankContext = Depends(employee)) -> Any:
             .one()
         )
         recent = [
-            receipt(dict(row))
+            _enrich_job(dict(row))
             for row in conn.execute(
                 text("""
-            SELECT * FROM investigation_jobs WHERE bank_id=:bank ORDER BY created_at DESC LIMIT 5
+            SELECT j.*, r.status AS run_status, c.coverage AS run_coverage
+            FROM investigation_jobs j
+            LEFT JOIN investigation_runs r ON r.investigation_run_id=j.run_id
+            LEFT JOIN investigation_coverage c ON c.investigation_run_id=j.run_id
+            WHERE j.bank_id=:bank ORDER BY j.created_at DESC LIMIT 5
         """),
                 {"bank": context.bank_id},
             ).mappings()

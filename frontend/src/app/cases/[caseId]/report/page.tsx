@@ -10,6 +10,7 @@ import {
   ErrorMessage,
   Empty,
   StatusBadge,
+  coverageLabel,
 } from "@/components/ui";
 import { request } from "@/lib/client";
 import { reportSchema, sameCase } from "@/lib/contracts";
@@ -108,6 +109,14 @@ export default function ReportPage() {
             <StatCard label="Evidence completeness">
               <StatusBadge value={r.evidence_completeness_status} />
             </StatCard>
+            <StatCard label="Coverage completeness">
+              {coverageLabel(
+                r.coverage?.coverage_status,
+                typeof r.coverage?.history?.complete === "boolean"
+                  ? r.coverage.history.complete
+                  : null,
+              )}
+            </StatCard>
             <StatCard label="Customer KYC rating (source data)">
               {r.risk_level}
             </StatCard>
@@ -124,6 +133,9 @@ export default function ReportPage() {
           </div>
           {r.evidence_integrity_issue && <Alert tone="warning">{r.evidence_integrity_issue.warning} Original status: {r.evidence_integrity_issue.original_status}</Alert>}
           {r.subject_integrity_issue && <Alert tone="warning">{r.subject_integrity_issue.warning} Original status: {r.subject_integrity_issue.original_status}</Alert>}
+          {r.coverage?.supplementary_warnings?.map((warning) => (
+            <Alert key={warning} tone="warning">{warning}</Alert>
+          ))}
           {r.coverage?.subject && <p>Alert transaction direction: {r.coverage.subject.direction}</p>}
           {r.evidence_completeness_status !== "COMPLETE" && (
             <Alert tone="warning">

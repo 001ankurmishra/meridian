@@ -11,7 +11,7 @@ export const seed = {
 };
 export const creation = z.object({ case_id: id, alert_id: id, job_id: id.nullish() });
 export const investigation = z.object({ status: str, job_id: id.nullish() });
-export const jobSchema = z.object({job_id: id, case_id: id, status: str, stage: str, attempt_count: z.number(), configuration_id: id, failure_code: str.nullable(), run_id: id.nullable(), created_at: date, started_at: date.nullable(), completed_at: date.nullable()});
+export const jobSchema = z.object({job_id: id, case_id: id, status: str, stage: str, attempt_count: z.number(), configuration_id: id, failure_code: str.nullable(), run_id: id.nullable(), created_at: date, started_at: date.nullable(), completed_at: date.nullable(), evidence_completeness_status: str.nullish(), coverage_complete: z.boolean().nullish(), coverage_status: str.nullish()});
 export type Job = z.infer<typeof jobSchema>;
 export const decision = z.object({
   case_id: id,
@@ -85,7 +85,7 @@ export interface Report {
   policy_versions?: {document_id: string; title: string; version: string; source_url_or_ref: string | null}[] | null;
   subject_integrity_issue?: {warning: string; original_status: string} | null;
   evidence_integrity_issue?: {warning: string; original_status: string} | null;
-  coverage?: {subject?: {direction: string; customer_id: string | null; transaction_id: string | null}; check_outcomes?: Record<string, string>;  limitations: string[]; skipped_checks: string[]; transaction_available: boolean; history: Record<string, unknown> | null; events: Record<string, unknown>[] } | null;
+  coverage?: {subject?: {direction: string; customer_id: string | null; transaction_id: string | null}; check_outcomes?: Record<string, string>; coverage_status?: string; supplementary_warnings?: string[]; limitations: string[]; skipped_checks: string[]; transaction_available: boolean; history: Record<string, unknown> | null; events: Record<string, unknown>[] } | null;
 }
 const evidence = z.looseObject({
   evidence_id: id,
@@ -123,7 +123,7 @@ export const reportSchema: z.ZodType<Report> = z.object({
   policy_versions: z.array(z.object({document_id: id, title: str, version: str, source_url_or_ref: str.nullable()})).nullish(),
   evidence_integrity_issue: z.looseObject({warning: str, original_status: str}).nullable().optional(),
   subject_integrity_issue: z.looseObject({warning: str, original_status: str}).nullable().optional(),
-  coverage: z.looseObject({ subject: z.looseObject({direction: str, customer_id: z.uuid().nullable(), transaction_id: z.uuid().nullable()}).optional(), check_outcomes: z.record(str,str).optional(), limitations: str.array(), skipped_checks: str.array(), transaction_available: z.boolean(), history: z.record(str, z.unknown()).nullable(), events: z.record(str, z.unknown()).array() }).nullable().optional(),
+  coverage: z.looseObject({ subject: z.looseObject({direction: str, customer_id: z.uuid().nullable(), transaction_id: z.uuid().nullable()}).optional(), check_outcomes: z.record(str,str).optional(), coverage_status: str.optional(), supplementary_warnings: str.array().optional(), limitations: str.array(), skipped_checks: str.array(), transaction_available: z.boolean(), history: z.record(str, z.unknown()).nullable(), events: z.record(str, z.unknown()).array() }).nullable().optional(),
   summary: str,
   confidence_text: str,
   findings: finding

@@ -483,14 +483,21 @@ def report(reference: str, integration: Integration = Depends(authenticate)) -> 
     integration.require("read")
     case = find_case(integration.context, reference)
     with integration.context.engine().connect() as conn:
-        run_id = conn.scalar(
+        saved_runs = conn.scalars(
             text("""
-            SELECT investigation_run_id FROM investigation_runs WHERE case_id=:id
-            AND status IN ('COMPLETE','INCOMPLETE_INSUFFICIENT_EVIDENCE')
-            ORDER BY started_at DESC LIMIT 1
+            SELECT r.investigation_run_id FROM investigation_runs r
+            WHERE r.case_id=:id
+            AND r.status IN ('COMPLETE','INCOMPLETE_INSUFFICIENT_EVIDENCE')
+            AND NOT EXISTS (SELECT 1 FROM investigation_runs newer
+              WHERE newer.supersedes_run_id=r.investigation_run_id
+              AND newer.status IN ('COMPLETE','INCOMPLETE_INSUFFICIENT_EVIDENCE'))
+            ORDER BY r.started_at DESC NULLS LAST, r.investigation_run_id DESC
         """),
             {"id": case["case_id"]},
-        )
+        ).all()
+    if len(saved_runs) > 1:
+        raise HTTPException(422, "Ambiguous investigation history.")
+    run_id = saved_runs[0] if saved_runs else None
     if not run_id:
         raise HTTPException(404, "No investigation report available")
     integration.audit("INTEGRATION_REPORT", {"case_id": str(case["case_id"])})

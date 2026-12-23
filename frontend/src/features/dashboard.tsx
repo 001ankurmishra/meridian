@@ -3,14 +3,14 @@ import Link from "next/link";
 import { z } from "zod";
 import { request } from "@/lib/client";
 import { jobSchema } from "@/lib/contracts";
-import { ErrorMessage, Loading, StatCard, StatusBadge } from "@/components/ui";
+import { ErrorMessage, Loading, StatCard, StatusBadge, coverageLabel } from "@/components/ui";
 
 const dashboard = z.object({
   totals: z.object({total:z.number(),queued:z.number(),running:z.number(),completed:z.number(),partial:z.number(),failed:z.number(),not_started:z.number()}),
   recent: jobSchema.array(),
-  notifications: z.array(z.object({job_id:z.uuid(),case_id:z.uuid(),status:z.string(),created_at:z.string(),read_at:z.string().nullable()})),
+  notifications: z.array(z.object({job_id:z.uuid(),case_id:z.uuid(),status:z.string(),created_at:z.string(),read_at:z.string().nullable(),run_id:z.uuid().nullish(),evidence_completeness_status:z.string().nullish(),coverage_complete:z.boolean().nullish(),coverage_status:z.string().nullish()})),
 });
-const metrics = [["total","Total investigations"],["queued","Queued"],["running","Running"],["completed","Complete"],["partial","Partial evidence"],["failed","Failed"],["not_started","Not started"]] as const;
+const metrics = [["total","Total investigations"],["queued","Queued"],["running","Running"],["completed","Job finished"],["partial","Finished (missing data)"],["failed","Failed"],["not_started","Not started"]] as const;
 export function BankDashboard() {
   const [data, setData] = useState<z.infer<typeof dashboard>>();
   const [error, setError] = useState("");
@@ -29,11 +29,11 @@ export function BankDashboard() {
       <div className="stats dashboard-stats">{metrics.map(([key,label]) => <StatCard key={key} label={label}>{data.totals[key]}</StatCard>)}</div>
       <div className="columns">
         <section className="card stack"><h2>Recent investigations</h2>
-          {data.recent.length ? data.recent.map(job => <div className="split" key={job.job_id}><div><Link href={`/cases/${job.case_id}/investigation`}>Investigation {job.case_id.slice(0,8)}</Link><br/><small>{new Date(job.created_at).toLocaleString()}</small></div><StatusBadge value={job.status}/></div>) : <p>No investigation jobs yet.</p>}
+          {data.recent.length ? data.recent.map(job => <div className="split" key={job.job_id}><div><Link href={`/cases/${job.case_id}/investigation`}>Investigation {job.case_id.slice(0,8)}</Link><br/><small>{new Date(job.created_at).toLocaleString()} · {coverageLabel(job.coverage_status, job.coverage_complete)}</small></div><StatusBadge value={job.status}/></div>) : <p>No investigation jobs yet.</p>}
           <Link href="#history">View investigation history</Link>
         </section>
         <section className="card stack"><h2>Recent notifications</h2>
-          {data.notifications.length ? data.notifications.map(n => <div className="split" key={n.job_id}><div><Link href={`/cases/${n.case_id}/${n.status === "FAILED" ? "investigation" : "report"}`}>Investigation {n.case_id.slice(0,8)}</Link><br/><small>{new Date(n.created_at).toLocaleString()} · {n.read_at ? "Read" : "Unread"}</small></div><StatusBadge value={n.status}/></div>) : <p>No notifications yet.</p>}
+          {data.notifications.length ? data.notifications.map(n => <div className="split" key={n.job_id}><div><Link href={`/cases/${n.case_id}/${n.status === "FAILED" ? "investigation" : "report"}`}>Investigation {n.case_id.slice(0,8)}</Link><br/><small>{new Date(n.created_at).toLocaleString()} · {n.read_at ? "Read" : "Unread"} · {coverageLabel(n.coverage_status, n.coverage_complete)}</small></div><StatusBadge value={n.status}/></div>) : <p>No notifications yet.</p>}
           <Link href="/notifications">View notifications</Link>
         </section>
       </div>

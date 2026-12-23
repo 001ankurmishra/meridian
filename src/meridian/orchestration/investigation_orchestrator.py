@@ -60,6 +60,41 @@ from meridian.risk_engine.risk_signals import (
     record_risk_signal_with_connection,
 )
 
+BASE_REQUIRED_CHECKS: tuple[str, ...] = (
+    "amount deviation",
+    "transaction velocity",
+    "policy retrieval",
+)
+# Alert types observed in code:
+# - new_beneficiary (fixtures/generator_v03.py)
+# - AML_RAPID_MOVEMENT (fixtures/generator.py; rapid_movement scenario_class)
+# - large_transaction, AML_STRUCTURING, AML_CIRCULAR, AML_MULE, AML_GENERAL -> base
+ALERT_TYPE_EXTRA_REQUIRED_CHECKS: dict[str, tuple[str, ...]] = {
+    "new_beneficiary": ("beneficiary age",),
+    "rapid_movement": ("graph analysis",),
+    "aml_rapid_movement": ("graph analysis",),
+}
+
+
+def required_checks_for_alert(alert_type: str) -> tuple[str, ...]:
+    extras = ALERT_TYPE_EXTRA_REQUIRED_CHECKS.get(alert_type.strip().lower(), ())
+    return BASE_REQUIRED_CHECKS + extras
+
+
+def derive_coverage_status(coverage: dict[str, Any] | None) -> str:
+    if not coverage:
+        return "unavailable"
+    history = coverage.get("history")
+    if isinstance(history, dict):
+        if history.get("status") == "local_only_unattested":
+            return "local_only_unattested"
+        if history.get("complete") is True:
+            return "complete"
+        pct = history.get("coverage_percent")
+        if isinstance(pct, (int, float)) and 0 < pct < 100:
+            return "partial"
+    return "unavailable"
+
 
 def persist_coverage(
     conn: Connection, run_id: uuid.UUID, coverage: dict[str, Any] | None
@@ -195,15 +230,34 @@ def orchestrate_investigation(
             raise
 
     if coverage is None:
+        local_history_info = (
+            {
+                "complete": False,
+                "status": "local_only_unattested",
+                "coverage_percent": None,
+                "scope": "customer outgoing transactions",
+                "unconfirmed_ranges": [],
+            }
+            if subject["outgoing_checks_supported"]
+            else None
+        )
         coverage = {
             "subject": subject,
             "transaction_available": subject["linked"],
-            "history": None,
+            "history": local_history_info,
+            "coverage_status": "local_only_unattested"
+            if subject["outgoing_checks_supported"]
+            else "unavailable",
             "events": [],
             "limitations": []
             if subject["outgoing_checks_supported"]
             else [subject_limitation(subject)],
             "skipped_checks": [],
+            "supplementary_warnings": [
+                "Local-only history coverage is unattested (non-bank mode); findings use available local records only."
+            ]
+            if subject["outgoing_checks_supported"]
+            else [],
         }
 
     has_tx_evidence = False
@@ -375,9 +429,30 @@ def orchestrate_investigation(
             for name, available in computed.items()
             if not available and name in checks
         ]
+        coverage["coverage_status"] = derive_coverage_status(coverage)
+        required = required_checks_for_alert(alert_row.alert_type)
+        supplementary_warnings = list(coverage.get("supplementary_warnings") or [])
+        graph_truncated = graph_outcome is not None and bool(
+            graph_outcome.result.truncated
+        )
+        for name, available in computed.items():
+            if name in required or name not in checks or available:
+                continue
+            if name == "graph analysis" and graph_truncated:
+                supplementary_warnings.append(
+                    "Graph analysis was truncated or unavailable; graph findings may be incomplete."
+                )
+            elif name == "watchlist screening":
+                supplementary_warnings.append(
+                    "Watchlist screening was not performed or unavailable; screening is non-blocking and not clearance."
+                )
+            else:
+                supplementary_warnings.append(
+                    f"Optional check unavailable or incomplete: {name}."
+                )
+        coverage["supplementary_warnings"] = supplementary_warnings
 
         if parameters is not None:
-            required = ("amount deviation", "transaction velocity", "policy retrieval")
             coverage["required_checks"] = list(required)
             unavailable = [
                 name
@@ -385,9 +460,12 @@ def orchestrate_investigation(
                 if coverage["check_outcomes"][name] != "performed"
             ]
             for name in unavailable:
-                coverage["limitations"].append(
-                    f"Required check unavailable or disabled: {name}"
+                reason = (
+                    f"Required check truncated or unavailable: {name}"
+                    if name == "graph analysis" and graph_truncated
+                    else f"Required check unavailable or disabled: {name}"
                 )
+                coverage["limitations"].append(reason)
             coverage["evidence_complete"] = bool(
                 subject["outgoing_checks_supported"]
                 and coverage["transaction_available"]

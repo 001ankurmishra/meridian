@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { z } from "zod";
 import { request } from "@/lib/client";
-import { PageHeader, ErrorMessage, StatusBadge } from "@/components/ui";
+import { PageHeader, ErrorMessage, StatusBadge, coverageLabel } from "@/components/ui";
 const schema = z.array(
   z.object({
     job_id: z.uuid(),
@@ -13,6 +13,10 @@ const schema = z.array(
     bank_id: z.string(),
     created_at: z.string(),
     read_at: z.string().nullable(),
+    run_id: z.uuid().nullish(),
+    evidence_completeness_status: z.string().nullish(),
+    coverage_complete: z.boolean().nullish(),
+    coverage_status: z.string().nullish(),
   }),
 );
 export default function Notifications() {
@@ -49,7 +53,8 @@ export default function Notifications() {
             <div>
               <StatusBadge value={item.status} />
               <p>
-                {item.created_at} · {item.read_at ? "Read" : "Unread"}
+                {item.created_at} · {item.read_at ? "Read" : "Unread"} ·{" "}
+                {coverageLabel(item.coverage_status, item.coverage_complete)}
               </p>
               <Link
                 href={`/cases/${item.case_id}/${item.status === "FAILED" ? "investigation" : "report"}`}
