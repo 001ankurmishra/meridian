@@ -429,29 +429,46 @@ def assemble_report(
                     {"ids": run_row.policy_document_ids or []},
                 ).mappings()
             ]
-        citations = (
-            [
-                dict(row)
-                for row in conn.execute(
-                    text("""
-            SELECT e.evidence_id,c.chunk_id,c.chunk_index,d.document_id,d.title,d.version,
-              d.source_url_or_ref FROM evidence e JOIN document_chunks c ON e.reference_id=c.chunk_id
-              JOIN documents d USING(document_id) WHERE e.evidence_id=ANY(:ids)
-            ORDER BY d.title,d.version,c.chunk_index
-        """),
-                    {"ids": [item.evidence_id for item in policies]},
-                ).mappings()
-            ]
-            if policies
-            else []
-        )
         report_context = conn.scalar(
             text(
                 "SELECT details FROM investigation_report_context WHERE investigation_run_id=:id"
             ),
             {"id": investigation_run_id},
         )
-        if report_context and report_context.get("snapshot_version") == 2:
+        if report_context and report_context.get("snapshot_version") == 3:
+            citations = [
+                {
+                    k: c.get(k)
+                    for k in (
+                        "evidence_id",
+                        "chunk_id",
+                        "chunk_index",
+                        "document_id",
+                        "title",
+                        "version",
+                        "source_url_or_ref",
+                    )
+                }
+                for c in (report_context.get("policy_citations") or [])
+            ]
+        else:
+            citations = (
+                [
+                    dict(row)
+                    for row in conn.execute(
+                        text("""
+                SELECT e.evidence_id,c.chunk_id,c.chunk_index,d.document_id,d.title,d.version,
+                  d.source_url_or_ref FROM evidence e JOIN document_chunks c ON e.reference_id=c.chunk_id
+                  JOIN documents d USING(document_id) WHERE e.evidence_id=ANY(:ids)
+                ORDER BY d.title,d.version,c.chunk_index
+            """),
+                        {"ids": [item.evidence_id for item in policies]},
+                    ).mappings()
+                ]
+                if policies
+                else []
+            )
+        if report_context and report_context.get("snapshot_version") in (2, 3):
             configuration = report_context.get("configuration")
             policy_versions = report_context.get("policy_versions")
         narrative = conn.scalar(

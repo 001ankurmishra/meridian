@@ -10,7 +10,9 @@ while path-finding uses the directed graph (to honour edge direction).
 from __future__ import annotations
 
 import uuid
+from contextlib import nullcontext
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, cast
 
 import networkx as nx  # type: ignore[import-untyped]
@@ -84,20 +86,26 @@ def _entity_exists(conn: Connection, entity_id: uuid.UUID) -> bool:
     return row is not None
 
 
-def _build_digraph(conn: Connection) -> nx.MultiDiGraph:
-    """Load all ``graph_relationships`` rows into a ``networkx.MultiDiGraph``.
+def _build_digraph(
+    conn: Connection, *, as_of: datetime | None = None
+) -> nx.MultiDiGraph:
+    """Load ``graph_relationships`` rows into a ``networkx.MultiDiGraph``.
 
-    Each edge is keyed by ``relationship_id`` and carries
-    ``relationship_type``, ``weight``, ``source_entity_id``, and
-    ``target_entity_id`` as attributes.
+    When ``as_of`` is supplied, edges with ``first_observed_at > as_of`` are
+    excluded; edges with ``first_observed_at IS NULL`` (e.g. intake-created
+    ``OWNS`` edges) are retained.
     """
     g: nx.MultiDiGraph = nx.MultiDiGraph()
     rows = conn.execute(
         text(
             "SELECT relationship_id, source_entity_id, target_entity_id, "
             "relationship_type, weight "
-            "FROM graph_relationships"
-        )
+            "FROM graph_relationships "
+            "WHERE (CAST(:as_of AS timestamptz) IS NULL "
+            "   OR first_observed_at IS NULL "
+            "   OR first_observed_at <= CAST(:as_of AS timestamptz))"
+        ),
+        {"as_of": as_of},
     ).fetchall()
 
     for row in rows:
@@ -133,7 +141,7 @@ def _build_digraph(conn: Connection) -> nx.MultiDiGraph:
 
 
 def get_entity_id_for_account(
-    engine: Engine,
+    engine: Engine | Connection,
     account_id: uuid.UUID,
 ) -> uuid.UUID:
     """Resolve an ``account_id`` to its ``entity_id``.
@@ -146,7 +154,8 @@ def get_entity_id_for_account(
     """
     _validate_uuid(account_id, "account_id")
 
-    with engine.connect() as conn:
+    ctx = nullcontext(engine) if isinstance(engine, Connection) else engine.connect()
+    with ctx as conn:
         row = conn.execute(
             text(
                 "SELECT entity_id FROM entities "
@@ -166,9 +175,11 @@ def get_entity_id_for_account(
 
 
 def get_bounded_subgraph(
-    engine: Engine,
+    engine: Engine | Connection,
     start_entity_id: uuid.UUID,
     max_hops: int,
+    *,
+    as_of: datetime | None = None,
 ) -> SubgraphResult:
     """Return the bounded-depth subgraph around *start_entity_id*.
 
@@ -199,13 +210,14 @@ def get_bounded_subgraph(
             f"max_hops must be >= 1, got {max_hops}"
         )
 
-    with engine.connect() as conn:
+    ctx = nullcontext(engine) if isinstance(engine, Connection) else engine.connect()
+    with ctx as conn:
         if not _entity_exists(conn, start_entity_id):
             raise EntityNotFoundError(
                 f"Entity {start_entity_id} does not exist."
             )
 
-        g = _build_digraph(conn)
+        g = _build_digraph(conn, as_of=as_of)
 
     # If the start node has no edges at all it won't be in the graph,
     # but it is a valid entity.  Return it alone.
@@ -267,10 +279,12 @@ def get_bounded_subgraph(
 
 
 def find_simple_paths(
-    engine: Engine,
+    engine: Engine | Connection,
     source_entity_id: uuid.UUID,
     target_entity_id: uuid.UUID,
     max_hops: int,
+    *,
+    as_of: datetime | None = None,
 ) -> SimplePathsResult:
     """Find all directed simple paths between two entities.
 
@@ -302,7 +316,8 @@ def find_simple_paths(
             f"max_hops must be >= 1, got {max_hops}"
         )
 
-    with engine.connect() as conn:
+    ctx = nullcontext(engine) if isinstance(engine, Connection) else engine.connect()
+    with ctx as conn:
         if not _entity_exists(conn, source_entity_id):
             raise EntityNotFoundError(
                 f"Entity {source_entity_id} does not exist."
@@ -312,7 +327,7 @@ def find_simple_paths(
                 f"Entity {target_entity_id} does not exist."
             )
 
-        g = _build_digraph(conn)
+        g = _build_digraph(conn, as_of=as_of)
 
     # If either node is not in the graph (no edges) there can be no
     # paths.

@@ -9,10 +9,12 @@ They are computation-only, read-only, and unwired.
 from __future__ import annotations
 
 import uuid
+from contextlib import nullcontext
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Final, Sequence
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 
 from meridian.agents.graph.errors import InvalidGraphInputError
 from meridian.agents.graph.subgraph import (
@@ -73,9 +75,11 @@ def _validate_uuid(value: object, label: str) -> uuid.UUID:
 
 
 def compute_cycle_through_account(
-    engine: Engine,
+    engine: Engine | Connection,
     account_id: uuid.UUID,
     max_hops: int = MAX_CYCLE_HOPS,
+    *,
+    as_of: datetime | None = None,
 ) -> CycleResult:
     """Compute whether a directed TRANSACTED_WITH cycle exists through the account.
 
@@ -103,7 +107,10 @@ def compute_cycle_through_account(
         raise InvalidGraphInputError("max_hops must be >= 2 for cycle")
 
     start_entity_id = get_entity_id_for_account(engine, account_id)
-    subgraph = get_bounded_subgraph(engine, start_entity_id, max_hops)
+    if as_of is not None:
+        subgraph = get_bounded_subgraph(engine, start_entity_id, max_hops, as_of=as_of)
+    else:
+        subgraph = get_bounded_subgraph(engine, start_entity_id, max_hops)
 
     rel_ids = subgraph.relationship_ids
     if not rel_ids:
@@ -111,7 +118,8 @@ def compute_cycle_through_account(
             return CycleIncompleteTruncated(account_id=account_id)
         return CycleNotFound(account_id=account_id)
 
-    with engine.connect() as conn:
+    ctx = nullcontext(engine) if isinstance(engine, Connection) else engine.connect()
+    with ctx as conn:
         rows = conn.execute(
             text(
                 "SELECT relationship_id, source_entity_id, "
@@ -181,9 +189,11 @@ def compute_cycle_through_account(
 
 
 def compute_outbound_chain_depth(
-    engine: Engine,
+    engine: Engine | Connection,
     account_id: uuid.UUID,
     max_hops: int = MAX_CHAIN_HOPS,
+    *,
+    as_of: datetime | None = None,
 ) -> ChainDepthResult:
     """Compute the bounded outbound directed TRANSACTED_WITH chain depth.
 
@@ -210,12 +220,20 @@ def compute_outbound_chain_depth(
         raise InvalidGraphInputError("max_hops must be >= 1 for chain")
 
     start_entity_id = get_entity_id_for_account(engine, account_id)
-    subgraph = get_bounded_subgraph(engine, start_entity_id, max_hops)
+    if as_of is not None:
+        subgraph = get_bounded_subgraph(engine, start_entity_id, max_hops, as_of=as_of)
+    else:
+        subgraph = get_bounded_subgraph(engine, start_entity_id, max_hops)
 
     rel_ids = subgraph.relationship_ids
     rows: Sequence[Any] = []
     if rel_ids:
-        with engine.connect() as conn:
+        ctx = (
+            nullcontext(engine)
+            if isinstance(engine, Connection)
+            else engine.connect()
+        )
+        with ctx as conn:
             rows = conn.execute(
                 text(
                     "SELECT relationship_id, source_entity_id, "

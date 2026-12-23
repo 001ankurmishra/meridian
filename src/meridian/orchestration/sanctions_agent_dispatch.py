@@ -17,10 +17,13 @@ record_agent_run(), maintaining strict outcome semantics:
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Final
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from meridian.agents.sanctions.errors import (
@@ -110,6 +113,21 @@ def _sanitize_and_classify_exception(exc: BaseException) -> SanctionsDispatchErr
     return SanctionsDispatchError(REASON_UNEXPECTED_ERROR)
 
 
+_sanctions_read_conn: ContextVar[Connection | None] = ContextVar(
+    "_sanctions_read_conn", default=None
+)
+
+
+@contextmanager
+def sanctions_read_connection(conn: Connection | None) -> Iterator[None]:
+    """Bind a shared read-only connection for SanctionsAgent within this context."""
+    token = _sanctions_read_conn.set(conn)
+    try:
+        yield
+    finally:
+        _sanctions_read_conn.reset(token)
+
+
 def run_sanctions_agent(
     engine: Engine,
     investigation_run_id: uuid.UUID,
@@ -149,8 +167,17 @@ def run_sanctions_agent(
                 cid = customer_id
 
             # 2. Fetch customer row using parameterized query
+            shared_conn = _sanctions_read_conn.get()
+            target: Engine | Connection = (
+                shared_conn if shared_conn is not None else engine
+            )
             try:
-                with engine.connect() as conn:
+                ctx = (
+                    nullcontext(target)
+                    if isinstance(target, Connection)
+                    else target.connect()
+                )
+                with ctx as conn:
                     row = conn.execute(
                         text(
                             "SELECT full_name, date_of_birth "
@@ -175,7 +202,7 @@ def run_sanctions_agent(
             # 3. Read pinned watchlist version
             try:
                 watchlist_read_result = read_watchlist_version(
-                    engine,
+                    target,
                     watchlist_name,
                     watchlist_version,
                 )

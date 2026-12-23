@@ -47,6 +47,7 @@ from meridian.orchestration.policy_agent_dispatch import run_policy_agent
 from meridian.orchestration.sanctions_agent_dispatch import (
     SanctionsDispatchError,
     run_sanctions_agent,
+    sanctions_read_connection,
 )
 from meridian.orchestration.transaction_agent_dispatch import run_transaction_agent
 from meridian.retrieval.service import retrieve_for_case
@@ -76,7 +77,9 @@ ALERT_TYPE_EXTRA_REQUIRED_CHECKS: dict[str, tuple[str, ...]] = {
 }
 
 
-def required_checks_for_alert(alert_type: str) -> tuple[str, ...]:
+def required_checks_for_alert(alert_type: str | None) -> tuple[str, ...]:
+    if not alert_type:
+        return BASE_REQUIRED_CHECKS
     extras = ALERT_TYPE_EXTRA_REQUIRED_CHECKS.get(alert_type.strip().lower(), ())
     return BASE_REQUIRED_CHECKS + extras
 
@@ -149,7 +152,7 @@ def orchestrate_investigation(
 
         alert_row = conn.execute(
             text(
-                "SELECT customer_id, transaction_id, alert_type FROM alerts WHERE alert_id = :aid"
+                "SELECT customer_id, transaction_id, alert_type, raised_at FROM alerts WHERE alert_id = :aid"
             ),
             {"aid": case_row.alert_id},
         ).fetchone()
@@ -215,7 +218,7 @@ def orchestrate_investigation(
                     )
                 alert_row = conn.execute(
                     text(
-                        "SELECT customer_id,transaction_id,alert_type FROM alerts WHERE alert_id=:aid"
+                        "SELECT customer_id,transaction_id,alert_type,raised_at FROM alerts WHERE alert_id=:aid"
                     ),
                     {"aid": case_row.alert_id},
                 ).one()
@@ -269,138 +272,159 @@ def orchestrate_investigation(
     graph_outcome: GraphOutcome | None = None
     policy_outcome: PolicyOutcome | None = None
 
-    # Step 4.3 - Agent Dispatch
-
-    # 1. TransactionAgent
-    progress("Analysing transactions")
-    if (
-        any(
-            c in checks
-            for c in (
-                "amount deviation",
-                "transaction velocity",
-                "beneficiary age",
-                "graph analysis",
-            )
+    # Step 4.3 - Agent Dispatch on a single REPEATABLE READ read-only snapshot
+    graph_as_of: datetime | None = subject.get("occurred_at") or alert_row.raised_at
+    if coverage is not None:
+        coverage["graph_as_of"] = (
+            graph_as_of.isoformat() if isinstance(graph_as_of, datetime) else None
         )
-        and subject["outgoing_checks_supported"]
-        and alert_row.transaction_id is not None
-        and (coverage is None or coverage["transaction_available"])
-    ):
-        try:
-            agent_run_id = uuid.uuid4()
-            dispatch_result = run_transaction_agent(
-                engine,
-                inv_id,
-                alert_row.transaction_id,
-                agent_run_id=agent_run_id,
-                **({"parameters": parameters} if parameters is not None else {}),
-            )
-            tx_result = dispatch_result.result
-            if isinstance(tx_result, AmountDeviationComputed):
-                has_tx_evidence = True
-            tx_outcome = TransactionOutcome(
-                result=tx_result,
-                agent_run_id=agent_run_id,
-                velocity_result=dispatch_result.velocity_result,
-                beneficiary_age_result=dispatch_result.beneficiary_age_result,
-            )
-        except Exception as e:
-            fatal_error = e
+        coverage["graph_null_time_edges_included"] = True
 
-    # 2. GraphAgent
-    progress("Analysing relationships")
-    if "graph analysis" in checks and isinstance(
-        tx_result, (AmountDeviationComputed, AmountDeviationUnknown)
-    ):
-        try:
-            agent_run_id = uuid.uuid4()
-            graph_dispatch_result = run_graph_agent(
-                engine,
-                inv_id,
-                tx_result.source_account_id,
-                max_hops=parameters.graph_hops if parameters else 3,
-                agent_run_id=agent_run_id,
-                **(
-                    {"relationship_hops": parameters.relationship_hops}
-                    if parameters
-                    else {}
-                ),
-            )
-            graph_outcome = GraphOutcome(
-                result=graph_dispatch_result.result,
-                agent_run_id=agent_run_id,
-                cycle_result=graph_dispatch_result.cycle_result,
-                chain_result=graph_dispatch_result.chain_result,
-            )
-        except Exception as e:
-            if fatal_error is None:
-                fatal_error = e
+    with engine.connect() as read_conn:
+        read_conn.execute(
+            text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        )
+        read_conn.execute(text("SELECT 1"))
 
-    # 3. PolicyAgent
-    progress("Retrieving policies")
-    if "policy retrieval" in checks:
-        try:
-            agent_run_id = uuid.uuid4()
-            if parameters is None:
-                policy_dispatch_result = run_policy_agent(
-                    engine, inv_id, alert_row.alert_type, agent_run_id=agent_run_id
+        # 1. TransactionAgent
+        progress("Analysing transactions")
+        if (
+            any(
+                c in checks
+                for c in (
+                    "amount deviation",
+                    "transaction velocity",
+                    "beneficiary age",
+                    "graph analysis",
                 )
-            else:
-                policy_dispatch_result = run_policy_agent(
+            )
+            and subject["outgoing_checks_supported"]
+            and alert_row.transaction_id is not None
+            and (coverage is None or coverage["transaction_available"])
+        ):
+            try:
+                agent_run_id = uuid.uuid4()
+                dispatch_result = run_transaction_agent(
                     engine,
                     inv_id,
-                    alert_row.alert_type,
+                    alert_row.transaction_id,
                     agent_run_id=agent_run_id,
-                    document_ids=policy_document_ids,
-                    top_k=parameters.policy_top_k,
+                    read_conn=read_conn,
+                    **({"parameters": parameters} if parameters is not None else {}),
                 )
-            if isinstance(policy_dispatch_result, PolicyEvidenceFound):
-                has_policy_evidence = True
-            policy_outcome = PolicyOutcome(
-                result=policy_dispatch_result, agent_run_id=agent_run_id
-            )
-        except Exception as e:
-            if fatal_error is None:
+                tx_result = dispatch_result.result
+                if isinstance(tx_result, AmountDeviationComputed):
+                    has_tx_evidence = True
+                tx_outcome = TransactionOutcome(
+                    result=tx_result,
+                    agent_run_id=agent_run_id,
+                    velocity_result=dispatch_result.velocity_result,
+                    beneficiary_age_result=dispatch_result.beneficiary_age_result,
+                )
+            except Exception as e:
                 fatal_error = e
 
-    # 4. SanctionsAgent
-    sanctions_outcome: SanctionsOutcome | None = None
-    progress("Screening watchlists")
-    if "watchlist screening" in checks and alert_row.customer_id is not None:
-        sanctions_agent_run_id = uuid.uuid4()
-        try:
-            sanctions_dispatch_result = run_sanctions_agent(
-                engine,
-                inv_id,
-                alert_row.customer_id,
-                agent_run_id=sanctions_agent_run_id,
-                **(
-                    {
-                        "watchlist_name": parameters.watchlist_name,
-                        "watchlist_version": parameters.watchlist_version,
-                    }
-                    if parameters
-                    else {}
-                ),
-            )
-            sanctions_outcome = SanctionsOutcome(
-                result=sanctions_dispatch_result.result,
-                agent_run_id=sanctions_agent_run_id,
-                customer_id=alert_row.customer_id,
-            )
-        except SanctionsDispatchError as e:
-            # Ordinary technical screening failure is non-fatal (ADR-0008 D9, AI_SAFETY_AND_GUARDRAILS.md §6.1)
-            sanctions_outcome = SanctionsOutcome(
-                result=None,
-                agent_run_id=sanctions_agent_run_id,
-                customer_id=alert_row.customer_id,
-                error=e.reason_code,
-            )
-        except Exception as e:
-            # Stage 1 agent-run persistence failure or unexpected failure in record_agent_run()
-            if fatal_error is None:
-                fatal_error = e
+        # 2. GraphAgent
+        progress("Analysing relationships")
+        if "graph analysis" in checks and isinstance(
+            tx_result, (AmountDeviationComputed, AmountDeviationUnknown)
+        ):
+            try:
+                agent_run_id = uuid.uuid4()
+                graph_dispatch_result = run_graph_agent(
+                    engine,
+                    inv_id,
+                    tx_result.source_account_id,
+                    max_hops=parameters.graph_hops if parameters else 3,
+                    agent_run_id=agent_run_id,
+                    as_of=graph_as_of,
+                    read_conn=read_conn,
+                    **(
+                        {"relationship_hops": parameters.relationship_hops}
+                        if parameters
+                        else {}
+                    ),
+                )
+                graph_outcome = GraphOutcome(
+                    result=graph_dispatch_result.result,
+                    agent_run_id=agent_run_id,
+                    cycle_result=graph_dispatch_result.cycle_result,
+                    chain_result=graph_dispatch_result.chain_result,
+                )
+            except Exception as e:
+                if fatal_error is None:
+                    fatal_error = e
+
+        # 3. PolicyAgent
+        progress("Retrieving policies")
+        if "policy retrieval" in checks:
+            try:
+                agent_run_id = uuid.uuid4()
+                if parameters is None:
+                    policy_dispatch_result = run_policy_agent(
+                        engine,
+                        inv_id,
+                        alert_row.alert_type,
+                        agent_run_id=agent_run_id,
+                        read_conn=read_conn,
+                    )
+                else:
+                    policy_dispatch_result = run_policy_agent(
+                        engine,
+                        inv_id,
+                        alert_row.alert_type,
+                        agent_run_id=agent_run_id,
+                        document_ids=policy_document_ids,
+                        top_k=parameters.policy_top_k,
+                        read_conn=read_conn,
+                    )
+                if isinstance(policy_dispatch_result, PolicyEvidenceFound):
+                    has_policy_evidence = True
+                policy_outcome = PolicyOutcome(
+                    result=policy_dispatch_result, agent_run_id=agent_run_id
+                )
+            except Exception as e:
+                if fatal_error is None:
+                    fatal_error = e
+
+        # 4. SanctionsAgent
+        sanctions_outcome: SanctionsOutcome | None = None
+        progress("Screening watchlists")
+        if "watchlist screening" in checks and alert_row.customer_id is not None:
+            sanctions_agent_run_id = uuid.uuid4()
+            try:
+                with sanctions_read_connection(read_conn):
+                    sanctions_dispatch_result = run_sanctions_agent(
+                        engine,
+                        inv_id,
+                        alert_row.customer_id,
+                        agent_run_id=sanctions_agent_run_id,
+                        **(
+                            {
+                                "watchlist_name": parameters.watchlist_name,
+                                "watchlist_version": parameters.watchlist_version,
+                            }
+                            if parameters
+                            else {}
+                        ),
+                    )
+                sanctions_outcome = SanctionsOutcome(
+                    result=sanctions_dispatch_result.result,
+                    agent_run_id=sanctions_agent_run_id,
+                    customer_id=alert_row.customer_id,
+                )
+            except SanctionsDispatchError as e:
+                # Ordinary technical screening failure is non-fatal (ADR-0008 D9, AI_SAFETY_AND_GUARDRAILS.md §6.1)
+                sanctions_outcome = SanctionsOutcome(
+                    result=None,
+                    agent_run_id=sanctions_agent_run_id,
+                    customer_id=alert_row.customer_id,
+                    error=e.reason_code,
+                )
+            except Exception as e:
+                # Stage 1 agent-run persistence failure or unexpected failure in record_agent_run()
+                if fatal_error is None:
+                    fatal_error = e
 
     if coverage is not None:
         computed = {
@@ -595,8 +619,15 @@ def orchestrate_investigation(
                         "inv_id": inv_id,
                     },
                 )
-                if job_id is not None:
-                    capture_context(conn, inv_id)
+                if bank_context is not None:
+                    capture_context(
+                        conn,
+                        inv_id,
+                        bank_id=bank_context.bank_id,
+                        identity_id=bank_context.identity_id,
+                        identity_kind=bank_context.kind,
+                        authorized_by=authorized_by,
+                    )
         except Exception as e:
             with engine.begin() as conn:
                 persist_coverage(conn, inv_id, coverage)

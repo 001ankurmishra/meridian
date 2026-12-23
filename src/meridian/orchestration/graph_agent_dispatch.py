@@ -2,8 +2,9 @@
 
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 
-from sqlalchemy import Engine
+from sqlalchemy import Connection, Engine
 
 from meridian.agents.graph.structure_signals import (
     ChainDepthResult,
@@ -53,10 +54,12 @@ class GraphAgentDispatchResult:
 
 
 def _execute_graph_agent(
-    engine: Engine,
+    engine: Engine | Connection,
     account_id: uuid.UUID,
     max_hops: int,
     relationship_hops: int = 4,
+    *,
+    as_of: datetime | None = None,
 ) -> GraphAgentExecutionResult:
     """Helper to execute the graph operations.
 
@@ -66,11 +69,13 @@ def _execute_graph_agent(
     4. Computes outbound chain depth.
     """
     entity_id = get_entity_id_for_account(engine, account_id)
-    subgraph = get_bounded_subgraph(engine, entity_id, max_hops)
+    subgraph = get_bounded_subgraph(engine, entity_id, max_hops, as_of=as_of)
     cycle = compute_cycle_through_account(
-        engine, account_id, max_hops=relationship_hops
+        engine, account_id, max_hops=relationship_hops, as_of=as_of
     )
-    chain = compute_outbound_chain_depth(engine, account_id, max_hops=relationship_hops)
+    chain = compute_outbound_chain_depth(
+        engine, account_id, max_hops=relationship_hops, as_of=as_of
+    )
     return GraphAgentExecutionResult(subgraph=subgraph, cycle=cycle, chain=chain)
 
 
@@ -82,6 +87,8 @@ def run_graph_agent(
     agent_run_id: uuid.UUID | None = None,
     *,
     relationship_hops: int = 4,
+    as_of: datetime | None = None,
+    read_conn: Connection | None = None,
 ) -> GraphAgentDispatchResult:
     """Dispatch the GraphAgent for an investigation.
 
@@ -100,12 +107,13 @@ def run_graph_agent(
         investigation_run_id,
         "GraphAgent",
         _execute_graph_agent,
-        engine,
+        read_conn if read_conn is not None else engine,
         account_id,
         max_hops,
         relationship_hops,
         tool_calls=_GRAPH_AGENT_TOOL_CALLS,
         agent_run_id=agent_run_id,
+        **({"as_of": as_of} if as_of is not None else {}),
     )
 
     return GraphAgentDispatchResult(

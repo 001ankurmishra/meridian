@@ -11,11 +11,12 @@ amount_deviation.
 from __future__ import annotations
 
 import uuid
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 
 from meridian.agents.transaction.errors import (
     InvalidTransactionError,
@@ -58,7 +59,7 @@ def _validate_transaction_id(transaction_id: uuid.UUID | str) -> uuid.UUID:
 
 
 def compute_transaction_velocity(
-    engine: Engine,
+    engine: Engine | Connection,
     transaction_id: uuid.UUID | str,
     *,
     window_hours: int = VELOCITY_WINDOW_HOURS,
@@ -80,7 +81,8 @@ def compute_transaction_velocity(
     """
     tid = _validate_transaction_id(transaction_id)
 
-    with engine.connect() as conn:
+    ctx = nullcontext(engine) if isinstance(engine, Connection) else engine.connect()
+    with ctx as conn:
         alerted_row = conn.execute(
             text(
                 "SELECT transaction_id, source_account_id, occurred_at "

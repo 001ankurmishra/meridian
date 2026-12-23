@@ -15,11 +15,12 @@ Failure modes:
 from __future__ import annotations
 
 import uuid
+from contextlib import nullcontext
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Final
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 
 from meridian.agents.transaction.errors import (
     InvalidTransactionError,
@@ -89,7 +90,7 @@ def _validate_transaction_id(transaction_id: uuid.UUID | str) -> uuid.UUID:
 
 
 def compute_amount_deviation(
-    engine: Engine,
+    engine: Engine | Connection,
     transaction_id: uuid.UUID,
     *,
     history_days: int = 90,
@@ -115,7 +116,8 @@ def compute_amount_deviation(
     # 1. Validate transaction_id (before any query)
     tid = _validate_transaction_id(transaction_id)
 
-    with engine.connect() as conn:
+    ctx = nullcontext(engine) if isinstance(engine, Connection) else engine.connect()
+    with ctx as conn:
         # 2. Fetch the alerted transaction
         alerted_row = conn.execute(
             text(

@@ -14,15 +14,26 @@ from fastapi.encoders import jsonable_encoder
 from sqlalchemy import Connection, text
 from sqlalchemy.exc import SQLAlchemyError
 
+from meridian.agents.policy.model_config import MODEL_NAME, MODEL_REVISION
 from meridian.agents.report.report_assembly import assemble_report
 from meridian.copilot.drafts import MockProvider, generate_draft, package_report
 from meridian.identity.provider_authorization import hosted_authorized
 from meridian.intake.service import encode
+from meridian.registry.hashing import compute_chunk_hash
 
 log = logging.getLogger(__name__)
+ENGINE_VERSION = "meridian-engine-v1.1"
 
 
-def capture_context(conn: Connection, run_id: UUID) -> None:
+def capture_context(
+    conn: Connection,
+    run_id: UUID,
+    *,
+    bank_id: str | None = None,
+    identity_id: UUID | None = None,
+    identity_kind: str | None = None,
+    authorized_by: UUID | None = None,
+) -> None:
     """Capture only alert facts and source records referenced by this run, once."""
     args = {"id": run_id}
     if conn.scalar(
@@ -67,7 +78,8 @@ def capture_context(conn: Connection, run_id: UUID) -> None:
             text("""
         SELECT DISTINCT g.relationship_id,g.relationship_type,
             s.entity_type AS source_type,s.reference_id AS source_reference,
-            t.entity_type AS target_type,t.reference_id AS target_reference
+            t.entity_type AS target_type,t.reference_id AS target_reference,
+            g.first_observed_at,g.last_observed_at,g.created_at
         FROM graph_relationships g JOIN evidence e ON g.relationship_id=e.reference_id
         JOIN entities s ON g.source_entity_id=s.entity_id
         JOIN entities t ON g.target_entity_id=t.entity_id
@@ -79,11 +91,11 @@ def capture_context(conn: Connection, run_id: UUID) -> None:
         .mappings()
         .all()
     )
-    audit = (
+    audit_row = (
         conn.execute(
             text("""
         SELECT r.started_at,r.completed_at,j.bank_id,j.identity_id,j.identity_kind,j.job_id,
-            j.authorized_by FROM investigation_runs r JOIN investigation_jobs j USING(job_id)
+            j.authorized_by FROM investigation_runs r LEFT JOIN investigation_jobs j USING(job_id)
         WHERE r.investigation_run_id=:id
     """),
             args,
@@ -91,6 +103,15 @@ def capture_context(conn: Connection, run_id: UUID) -> None:
         .mappings()
         .one()
     )
+    audit = dict(audit_row)
+    if audit["bank_id"] is None and bank_id is not None:
+        audit["bank_id"] = bank_id
+    if audit["identity_id"] is None and identity_id is not None:
+        audit["identity_id"] = identity_id
+    if audit["identity_kind"] is None and identity_kind is not None:
+        audit["identity_kind"] = identity_kind
+    if audit["authorized_by"] is None and authorized_by is not None:
+        audit["authorized_by"] = authorized_by
     agents = (
         conn.execute(
             text("""
@@ -151,6 +172,53 @@ def capture_context(conn: Connection, run_id: UUID) -> None:
         .mappings()
         .all()
     )
+    policy_citations = []
+    for row in conn.execute(
+        text("""
+        SELECT e.evidence_id,c.chunk_id,c.chunk_index,c.chunk_text,
+            d.document_id,d.title,d.version,d.source_url_or_ref
+        FROM evidence e
+        JOIN document_chunks c ON e.reference_id=c.chunk_id
+        JOIN documents d USING(document_id)
+        WHERE e.investigation_run_id=:id AND e.reference_table='document_chunks'
+        ORDER BY d.title,d.version,c.chunk_index
+    """),
+        args,
+    ).mappings():
+        item = dict(row)
+        item["chunk_sha256"] = compute_chunk_hash(
+            item["chunk_index"], item.pop("chunk_text")
+        )
+        policy_citations.append(item)
+    beneficiaries_used = []
+    for row in conn.execute(
+        text("""
+        SELECT DISTINCT b.beneficiary_id,b.customer_id,b.account_id,b.added_at,b.created_at
+        FROM beneficiaries b
+        JOIN evidence e ON e.reference_id=b.beneficiary_id
+        WHERE e.investigation_run_id=:id AND e.reference_table='beneficiaries'
+        ORDER BY b.beneficiary_id
+    """),
+        args,
+    ).mappings():
+        item = dict(row)
+        item["record_sha256"] = hashlib.sha256(encode(item).encode()).hexdigest()
+        beneficiaries_used.append(item)
+    watchlist_entries_used = []
+    for row in conn.execute(
+        text("""
+        SELECT DISTINCT w.entry_id,w.watchlist_name,w.watchlist_version,w.subject_key,
+            w.name_type,w.listed_name,w.date_of_birth,w.is_synthetic,w.source,w.created_at
+        FROM watchlist_entries w
+        JOIN evidence e ON e.reference_id=w.entry_id
+        WHERE e.investigation_run_id=:id AND e.reference_table='watchlist_entries'
+        ORDER BY w.entry_id
+    """),
+        args,
+    ).mappings():
+        item = dict(row)
+        item["record_sha256"] = hashlib.sha256(encode(item).encode()).hexdigest()
+        watchlist_entries_used.append(item)
     coverage = conn.scalar(
         text(
             "SELECT coverage FROM investigation_coverage WHERE investigation_run_id=:id"
@@ -159,16 +227,22 @@ def capture_context(conn: Connection, run_id: UUID) -> None:
     )
     details = jsonable_encoder(
         {
-            "snapshot_version": 2,
+            "snapshot_version": 3,
+            "engine_version": ENGINE_VERSION,
+            "embedding_model": {"name": MODEL_NAME, "revision": MODEL_REVISION},
             "captured_at": conn.scalar(text("SELECT clock_timestamp()")),
             "alert": dict(alert),
             "subject": (coverage or {}).get("subject"),
+            "coverage": coverage,
             "source_manifest": manifest,
+            "beneficiaries_used": beneficiaries_used,
+            "watchlist_entries_used": watchlist_entries_used,
+            "policy_citations": policy_citations,
             "configuration": dict(configuration) if configuration else None,
             "policy_versions": [dict(p) for p in policies],
             "transactions": [dict(t) for t in transactions],
             "relationships": [dict(r) for r in relationships],
-            "audit": dict(audit),
+            "audit": audit,
             "checks": [dict(a) for a in agents],
         }
     )

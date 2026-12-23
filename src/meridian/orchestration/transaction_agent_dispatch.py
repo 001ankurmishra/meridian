@@ -2,9 +2,10 @@
 """TransactionAgent dispatch slice."""
 
 import uuid
+from contextlib import nullcontext
 from dataclasses import dataclass
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 
 from meridian.agents.transaction.amount_deviation import (
     AmountDeviationResult,
@@ -50,7 +51,9 @@ class TransactionAgentDispatchResult:
 
 
 def _run_all_transaction_computations(
-    engine: Engine, transaction_id: uuid.UUID, parameters: Parameters | None = None
+    engine: Engine | Connection,
+    transaction_id: uuid.UUID,
+    parameters: Parameters | None = None,
 ) -> tuple[
     AmountDeviationResult,
     TransactionVelocityComputed | None,
@@ -72,7 +75,12 @@ def _run_all_transaction_computations(
             minimum_history_transactions=parameters.minimum_history_transactions,
         )
     else:
-        with engine.connect() as conn:
+        ctx = (
+            nullcontext(engine)
+            if isinstance(engine, Connection)
+            else engine.connect()
+        )
+        with ctx as conn:
             account = conn.scalar(
                 text(
                     "SELECT source_account_id FROM transactions WHERE transaction_id=:id"
@@ -104,6 +112,7 @@ def run_transaction_agent(
     agent_run_id: uuid.UUID | None = None,
     *,
     parameters: Parameters | None = None,
+    read_conn: Connection | None = None,
 ) -> TransactionAgentDispatchResult:
     """Run the TransactionAgent (compute_amount_deviation).
 
@@ -121,7 +130,7 @@ def run_transaction_agent(
         investigation_run_id,
         "TransactionAgent",
         _run_all_transaction_computations,
-        engine,
+        read_conn if read_conn is not None else engine,
         transaction_id,
         parameters,
         tool_calls=_TRANSACTION_AGENT_TOOL_CALLS
