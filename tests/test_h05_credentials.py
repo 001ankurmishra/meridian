@@ -84,6 +84,15 @@ def h05_env(
         json.dumps({"bank-a": app_url, "bank-b": app_url}),
     )
     monkeypatch.setenv("MERIDIAN_MFA_KEY", Fernet.generate_key().decode())
+    monkeypatch.setenv(
+        "MERIDIAN_CONNECTOR_KEYS",
+        json.dumps(
+            {
+                "bank-a": [Fernet.generate_key().decode()],
+                "bank-b": [Fernet.generate_key().decode()],
+            }
+        ),
+    )
 
     ids = {
         "a_admin": uuid.uuid4(),
