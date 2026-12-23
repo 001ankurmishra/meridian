@@ -8,6 +8,7 @@ from datetime import datetime
 from threading import RLock
 from uuid import UUID
 
+from cryptography.fernet import Fernet
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import make_url
 
@@ -19,6 +20,72 @@ def bank_mode() -> bool:
     return bool(
         os.environ.get("DIRECTORY_DATABASE_URL") or os.environ.get("BANK_DATABASE_URLS")
     )
+
+
+def validate_bank_mode_startup() -> None:
+    """Fail fast in bank mode if required keys or DB URLs are missing/malformed.
+
+    Never include secret or URL values in raised error messages.
+    """
+    raw_dir = os.environ.get("DIRECTORY_DATABASE_URL", "")
+    try:
+        dir_url = make_url(raw_dir)
+        if (
+            not raw_dir
+            or dir_url.get_backend_name() != "postgresql"
+            or not dir_url.database
+        ):
+            raise ValueError
+    except Exception:
+        raise RuntimeError(
+            "Startup validation failed: DIRECTORY_DATABASE_URL missing or invalid"
+        ) from None
+
+    try:
+        bank_urls = json.loads(os.environ.get("BANK_DATABASE_URLS", ""))
+        if not isinstance(bank_urls, dict) or not bank_urls:
+            raise ValueError
+        for bank_id, raw_url in bank_urls.items():
+            if not isinstance(bank_id, str) or not isinstance(raw_url, str):
+                raise ValueError
+            parsed = make_url(raw_url)
+            if parsed.get_backend_name() != "postgresql" or not parsed.database:
+                raise ValueError
+    except Exception:
+        raise RuntimeError(
+            "Startup validation failed: BANK_DATABASE_URLS missing or invalid"
+        ) from None
+
+    mfa_key = os.environ.get("MERIDIAN_MFA_KEY", "")
+    try:
+        if not mfa_key:
+            raise ValueError
+        Fernet(mfa_key.encode())
+    except Exception:
+        raise RuntimeError(
+            "Startup validation failed: MERIDIAN_MFA_KEY missing or invalid"
+        ) from None
+
+    try:
+        rings = json.loads(os.environ.get("MERIDIAN_CONNECTOR_KEYS", ""))
+        if not isinstance(rings, dict) or not rings:
+            raise ValueError
+        seen_keys: set[str] = set()
+        for bank_id in bank_urls:
+            ring = rings.get(bank_id)
+            if not isinstance(ring, list) or not ring:
+                raise ValueError
+            for key in ring:
+                if not isinstance(key, str) or not key:
+                    raise ValueError
+                Fernet(key.encode())
+            if seen_keys.intersection(ring):
+                raise ValueError
+            seen_keys.update(ring)
+    except Exception:
+        raise RuntimeError(
+            "Startup validation failed: MERIDIAN_CONNECTOR_KEYS missing or invalid"
+        ) from None
 
 
 def _pool(url: str) -> Engine:

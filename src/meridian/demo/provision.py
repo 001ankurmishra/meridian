@@ -17,6 +17,7 @@ from sqlalchemy.engine import URL, make_url
 from meridian.demo.directory import (
     MARKER,
     configure_role,
+    harden_legacy_db_connect,
     initialize_directory,
     role_url,
     transfer_legacy_grants,
@@ -302,6 +303,7 @@ def validate_runtime_configuration(banks: list[Bank]) -> None:
 
 def provision(conn: Connection, url: URL, banks: list[Bank]) -> None:
     validate_runtime_configuration(banks)
+    harden_legacy_db_connect(conn)
     ensure_database(conn, DIRECTORY)
     directory_role = configure_role(conn, role_url(None), DIRECTORY)
     for bank in banks:

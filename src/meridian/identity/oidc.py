@@ -2,9 +2,11 @@
 
 import base64
 import hashlib
+import ipaddress
 import json
 import os
 import secrets
+import socket
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode, urlparse
 
@@ -26,17 +28,38 @@ def providers() -> dict[str, dict[str, str]]:
 
 def _safe_url(value: str) -> str:
     url = urlparse(value)
-    if url.scheme == "https" and url.hostname and not url.username and not url.password:
-        return value
-    if (
+    host = url.hostname
+    if not host or url.username or url.password:
+        raise ValueError("Invalid OIDC endpoint")
+    local_test = (
         os.getenv("MERIDIAN_OIDC_LOCAL_TEST") == "1"
         and url.scheme == "http"
-        and url.hostname in {"localhost", "127.0.0.1"}
-        and not url.username
-        and not url.password
+        and host in {"localhost", "127.0.0.1"}
+    )
+    if not local_test and url.scheme != "https":
+        raise ValueError("Invalid OIDC endpoint")
+    port = url.port or (443 if url.scheme == "https" else 80)
+    # Match connector SSRF guard: reject private, link-local, metadata and
+    # loopback targets unless explicitly running the local loopback test IdP.
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        try:
+            addresses = {
+                str(entry[4][0])
+                for entry in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+            }
+        except OSError as exc:
+            raise ValueError("Invalid OIDC endpoint") from exc
+    else:
+        addresses = {str(literal)}
+    if not addresses or any(
+        not ipaddress.ip_address(addr).is_global
+        and not (local_test and ipaddress.ip_address(addr).is_loopback)
+        for addr in addresses
     ):
-        return value
-    raise ValueError("Invalid OIDC endpoint")
+        raise ValueError("Invalid OIDC endpoint")
+    return value
 
 
 def _discovery(config: dict[str, str]) -> dict[str, str]:

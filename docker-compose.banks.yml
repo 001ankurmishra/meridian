@@ -7,7 +7,7 @@ services:
       APP_DATABASE_URL: ""
       LLM_PROVIDER: ${MERIDIAN_DEMO_LLM_PROVIDER:-mock}
       HF_HUB_OFFLINE: "1"
-      MERIDIAN_CONNECTOR_KEY: ${MERIDIAN_DEMO_CONNECTOR_KEY:-}
+      MERIDIAN_CONNECTOR_KEY: ""
       MERIDIAN_CONNECTOR_DEV_ORIGINS: '{"bank-a":["http://127.0.0.1:8911"],"bank-b":["http://127.0.0.1:8912"]}'
     volumes:
       - ./src:/app/src:ro
@@ -34,7 +34,7 @@ services:
       LLM_TPM: ${LLM_TPM:-8000}
       LLM_TPD: ${LLM_TPD:-200000}
       HF_HUB_OFFLINE: "1"
-      MERIDIAN_CONNECTOR_KEY: ${MERIDIAN_DEMO_CONNECTOR_KEY:-}
+      MERIDIAN_CONNECTOR_KEY: ""
       MERIDIAN_CONNECTOR_DEV_ORIGINS: '{"bank-a":["http://127.0.0.1:8911"],"bank-b":["http://127.0.0.1:8912"]}'
     volumes:
       - ./src:/app/src:ro

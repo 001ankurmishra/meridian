@@ -17,11 +17,17 @@ from meridian.api.request_limits import IntegrationRequestLimit
 from meridian.audit.safety import error_code
 from meridian.db.session import get_db
 from meridian.identity.authentication import dispose_legacy_engine
-from meridian.identity.banks import dispose_pools
+from meridian.identity.banks import (
+    bank_mode,
+    dispose_pools,
+    validate_bank_mode_startup,
+)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    if bank_mode():
+        validate_bank_mode_startup()
     try:
         yield
     finally:

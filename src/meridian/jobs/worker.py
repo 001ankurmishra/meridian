@@ -13,7 +13,13 @@ from sqlalchemy.exc import OperationalError
 
 from meridian.audit.safety import error_code
 from meridian.copilot.narrative import capture_context, generate_attempt
-from meridian.identity.banks import BankContext, directory_engine, dispose_pools
+from meridian.identity.banks import (
+    BankContext,
+    bank_mode,
+    directory_engine,
+    dispose_pools,
+    validate_bank_mode_startup,
+)
 from meridian.orchestration.investigation_orchestrator import orchestrate_investigation
 
 MAX_ATTEMPTS = 3
@@ -275,6 +281,8 @@ def banks() -> list[BankContext]:
 
 
 def main() -> None:
+    if bank_mode():
+        validate_bank_mode_startup()
     stop = Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())

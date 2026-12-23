@@ -93,6 +93,20 @@ def configure_role(conn: Connection, url: URL, database: str) -> str:
     return role
 
 
+def harden_legacy_db_connect(conn: Connection) -> None:
+    """Revoke PUBLIC CONNECT on meridian_db while keeping legacy roles usable."""
+    quote = conn.dialect.identifier_preparer.quote_identifier
+    conn.exec_driver_sql(f"REVOKE CONNECT ON DATABASE {quote('meridian_db')} FROM PUBLIC")
+    for role in (
+        os.environ.get("APP_DB_USER", "meridian_app"),
+        os.environ.get("LOADER_DB_USER", "meridian_loader"),
+    ):
+        if conn.scalar(text("SELECT 1 FROM pg_roles WHERE rolname=:r"), {"r": role}):
+            conn.exec_driver_sql(
+                f"GRANT CONNECT ON DATABASE {quote('meridian_db')} TO {quote(role)}"
+            )
+
+
 def initialize_directory(conn: Connection, role: str) -> None:
     conn.exec_driver_sql("""
         CREATE TABLE IF NOT EXISTS bank_memberships (
