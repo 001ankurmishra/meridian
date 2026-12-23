@@ -52,6 +52,16 @@ def fixtures() -> list[tuple[EvidencePackage, set[str]]]:
     return cases
 
 
+def require_checked_in_fixture(pkg: EvidencePackage, required: set[str]) -> None:
+    """Refuse anything other than an exact checked-in synthetic fixture package."""
+    approved = {
+        (item.package_hash, item.payload(), frozenset(req))
+        for item, req in fixtures()
+    }
+    if (pkg.package_hash, pkg.payload(), frozenset(required)) not in approved:
+        raise ValueError("Refusing non-checked-in synthetic fixture")
+
+
 def summarize(rows: list[dict[str, Any]], baseline: int) -> dict[str, Any]:
     valid = sum(r["status"] == "DRAFT" for r in rows)
     unsupported = sum(r["unsupported"] for r in rows)
@@ -98,6 +108,8 @@ async def main() -> None:
     path = ROOT / (label + ".json")
     with path.open("x") as out:
         for i, (pkg, required) in enumerate(cases, 1):
+            if mode == "groq":
+                require_checked_in_fixture(pkg, required)
             provider = MockProvider() if mode == "mock" else HostedProvider(pkg)
             if isinstance(provider, HostedProvider):
                 while delay := provider.wait_seconds():

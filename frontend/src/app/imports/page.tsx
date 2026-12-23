@@ -22,6 +22,7 @@ const suggestions = z.object({
   mapping, confidence: z.record(z.string(), z.number()), provider: z.string(),
   template: template.nullable(), fields: z.array(z.object({ name: z.string(), required: z.boolean() })),
   added: z.array(z.string()), removed: z.array(z.string()), unmapped: z.array(z.string()),
+  withheld_headers: z.array(z.string()).optional(),
 });
 const record = z.object({
   row: z.number(), external_id: z.string(), duplicate: z.boolean(), missing: z.array(z.string()),
@@ -135,6 +136,9 @@ export default function Imports() {
     {stage && suggestion && <section className="card stack">
       <h2>Review field mappings</h2>
       <p>{suggestion.provider}</p>
+      {suggestion.withheld_headers && suggestion.withheld_headers.length > 0 && <div className="notice">
+        Headers withheld from AI mapping (kept local for manual mapping): {suggestion.withheld_headers.join(", ")}
+      </div>}
       {(suggestion.added.length > 0 || suggestion.removed.length > 0) && <div className="notice">
         Source schema changed. Added: {suggestion.added.join(", ") || "none"} · Removed: {suggestion.removed.join(", ") || "none"}. Review and confirm a new version.
       </div>}

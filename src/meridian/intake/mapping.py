@@ -1,8 +1,10 @@
 """Mapping suggestions using only source field names and canonical metadata."""
 
+import hashlib
 import json
 import os
 import re
+from collections.abc import Callable
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -54,6 +56,32 @@ KIND_IDS = {
 
 def normalize(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+ALLOWED_HEADER_NAMES: frozenset[str] = frozenset(
+    {
+        normalize(field_name)
+        for schema in SCHEMAS.values()
+        for field_name in schema.model_fields
+    }
+    | {normalize(alias) for opts in ALIASES.values() for alias in opts}
+    | {normalize(alias) for opts in KIND_IDS.values() for alias in opts}
+)
+
+
+def filter_headers(headers: list[str]) -> tuple[list[str], list[str]]:
+    """Allow only canonical field names or approved aliases to leave the host."""
+    safe: list[str] = []
+    withheld: list[str] = []
+    for header in headers:
+        if (
+            normalize(header) in ALLOWED_HEADER_NAMES
+            and re.fullmatch(r"[A-Za-z_][A-Za-z_0-9 .-]{0,63}", header)
+        ):
+            safe.append(header)
+        else:
+            withheld.append(header)
+    return safe, withheld
 
 
 def matches(kind: Kind, headers: list[str], aliases: bool) -> dict[str, str]:
@@ -160,15 +188,17 @@ def hosted_provider(package: str) -> Provider:
 
 
 async def suggest(
-    kind: Kind, headers: list[str], provider: Provider | None = None
+    kind: Kind,
+    headers: list[str],
+    provider: Provider | None = None,
+    *,
+    before_send: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     mapping = matches(kind, headers, False)
     confidence = {key: 1.0 for key in mapping}
-    # External AI receives only identifier-like header names (never cells, file
-    # names, bank identities, source samples or metadata containing values).
-    safe_headers = [
-        h for h in headers if re.fullmatch(r"[A-Za-z_][A-Za-z_0-9 .-]{0,63}", h)
-    ]
+    # External AI receives only canonical field names and approved aliases
+    # (never cells, filenames, bank identities, or unapproved column names).
+    safe_headers, withheld_headers = filter_headers(headers)
     package = json.dumps(
         {"kind": kind, "headers": safe_headers, "fields": fields(kind)}
     )
@@ -177,6 +207,19 @@ async def suggest(
         MockMappingProvider() if mode == "mock" else hosted_provider(package)
     )
     status = provider.model_identifier
+    if before_send is not None:
+        before_send(
+            {
+                "category": "mapping",
+                "payload_sha256": hashlib.sha256(package.encode()).hexdigest(),
+                "counts": {
+                    "sent_headers": len(safe_headers),
+                    "withheld_headers": len(withheld_headers),
+                    "total_headers": len(headers),
+                },
+                "model_identifier": provider.model_identifier,
+            }
+        )
     try:
         output = await provider.generate_structured(
             PROMPT, package, json.dumps(MappingOutput.model_json_schema())
@@ -208,6 +251,7 @@ async def suggest(
         "confidence": confidence,
         "provider": status,
         "unmapped": [h for h in headers if h not in mapping.values()],
+        "withheld_headers": withheld_headers,
     }
 
 

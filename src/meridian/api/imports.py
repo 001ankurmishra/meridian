@@ -379,11 +379,45 @@ async def suggestions(
             "added": [],
             "removed": [],
             "unmapped": [h for h in headers if h not in exact["mapping"].values()],
+            "withheld_headers": [],
         }
     use_hosted = await run_in_threadpool(hosted_authorized, context.bank_id)
-    result = await suggest(
-        data.kind, headers, None if use_hosted else MockMappingProvider()
-    )
+
+    def audit_outbound(meta: dict[str, Any]) -> None:
+        with context.engine().begin() as conn:
+            record_audit_event(
+                conn,
+                case_id=None,
+                actor_type="human",
+                actor_id=str(context.identity_id),
+                action="HOSTED_PROVIDER_REQUESTED",
+                input_summary={
+                    "category": meta["category"],
+                    "payload_sha256": meta["payload_sha256"],
+                    "counts": meta["counts"],
+                    "authorization": "bank_governance:synthetic_demo+groq",
+                    "batch_id": str(batch_id),
+                },
+                output_summary={
+                    "provider": "groq",
+                    "model_identifier": meta["model_identifier"],
+                },
+                occurred_at=datetime.now(timezone.utc),
+            )
+
+    try:
+        result = await suggest(
+            data.kind,
+            headers,
+            None if use_hosted else MockMappingProvider(),
+            before_send=audit_outbound if use_hosted else None,
+        )
+    except Exception as exc:
+        if use_hosted:
+            raise HTTPException(
+                503, "Provider audit unavailable; request was not sent."
+            ) from exc
+        raise
     latest = dict(previous[0]) if previous else None
     return {
         **result,

@@ -7,6 +7,7 @@ import logging
 import os
 import uuid
 from dataclasses import replace
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -15,6 +16,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Engine, text
 
 from meridian.api.cases import get_engine
+from meridian.audit.audit_events import record_audit_event
 from meridian.copilot.drafts import (
     Draft,
     MockProvider,
@@ -148,6 +150,37 @@ async def get_copilot_draft(
         local_limitations = package.limitations
         package = project(package)
         provider = HostedProvider(package)
+        auth_basis = (
+            "bank_governance:synthetic_demo+groq"
+            if current_user.bank
+            else "legacy_env:MERIDIAN_LEGACY_HOSTED_SYNTHETIC_APPROVED"
+        )
+        try:
+            with engine.begin() as conn:
+                record_audit_event(
+                    conn,
+                    case_id=case_id,
+                    investigation_run_id=run_id,
+                    actor_type="human",
+                    actor_id=str(current_user.user_id),
+                    action="HOSTED_PROVIDER_REQUESTED",
+                    input_summary={
+                        "category": "draft",
+                        "payload_sha256": package.package_hash,
+                        "counts": {"passages": len(package.passages)},
+                        "authorization": auth_basis,
+                    },
+                    output_summary={
+                        "provider": "groq",
+                        "model_identifier": provider.model_identifier,
+                    },
+                    occurred_at=datetime.now(timezone.utc),
+                )
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Provider audit unavailable; request was not sent.",
+            ) from exc
         result = replace(
             await generate_draft(package, provider, 16),
             prompt_version=VERSION,

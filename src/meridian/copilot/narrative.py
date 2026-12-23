@@ -7,6 +7,7 @@ import json
 import logging
 import os
 from dataclasses import replace
+from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
@@ -16,6 +17,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from meridian.agents.policy.model_config import MODEL_NAME, MODEL_REVISION
 from meridian.agents.report.report_assembly import assemble_report
+from meridian.audit.audit_events import record_audit_event
 from meridian.copilot.drafts import MockProvider, generate_draft, package_report
 from meridian.identity.provider_authorization import hosted_authorized
 from meridian.intake.service import encode
@@ -322,15 +324,40 @@ def generate_attempt(
 
             original_limitations = package.limitations
             package = project(package)
+            hosted = HostedProvider(package)
+            try:
+                record_audit_event(
+                    conn,
+                    case_id=report.case_id,
+                    investigation_run_id=run_id,
+                    actor_type="human" if actor_id else "system",
+                    actor_id=str(actor_id),
+                    action="HOSTED_PROVIDER_REQUESTED",
+                    input_summary={
+                        "category": "narrative",
+                        "payload_sha256": package.package_hash,
+                        "counts": {"passages": len(package.passages)},
+                        "authorization": "bank_governance:synthetic_demo+groq",
+                    },
+                    output_summary={
+                        "provider": "groq",
+                        "model_identifier": hosted.model_identifier,
+                    },
+                    occurred_at=datetime.now(timezone.utc),
+                )
+            except Exception as audit_exc:
+                raise RuntimeError(
+                    "Provider audit unavailable; request was not sent."
+                ) from audit_exc
             result = replace(
-                asyncio.run(generate_draft(package, HostedProvider(package), 16)),
+                asyncio.run(generate_draft(package, hosted, 16)),
                 prompt_version=VERSION,
                 limitations=original_limitations + package.limitations,
             )
         response.update(jsonable_encoder(result))
         response.pop("elapsed_seconds", None)
         response["policy_provenance"] = package.policy_provenance
-    except SQLAlchemyError:
+    except (SQLAlchemyError, RuntimeError):
         raise
     except Exception:
         # Source/package rejection or provider initialization failure is advisory only.
