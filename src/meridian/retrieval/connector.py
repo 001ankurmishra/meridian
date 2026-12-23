@@ -2,13 +2,17 @@
 
 """Bounded REST connector with per-bank egress approval and pinned DNS."""
 
+import email.utils
 import http.client
 import ipaddress
 import json
+import math
 import os
+import queue
 import re
 import socket
 import ssl
+import threading
 import time
 from datetime import datetime, timezone
 from typing import Any, Literal, Protocol
@@ -24,6 +28,80 @@ from meridian.identity.banks import BankContext
 from meridian.intake.service import encode
 
 Capability = Literal["customer", "account", "transaction", "history", "counterparty"]
+
+ATTEMPT_DEADLINE_SECONDS = 5.0
+TOTAL_DEADLINE_SECONDS = 8.0
+MAX_RETRY_AFTER_SECONDS = 3.0
+_MAX_RESPONSE_BYTES = 2_000_000
+_READ_CHUNK_BYTES = 16_384
+
+
+def _resolve_addresses(host: str, port: int, timeout: float) -> set[str]:
+    if timeout <= 0:
+        raise TimeoutError("DNS lookup timed out")
+    result: queue.Queue[tuple[bool, Any]] = queue.Queue(maxsize=1)
+
+    def _lookup() -> None:
+        try:
+            entries = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+            result.put((True, {str(entry[4][0]) for entry in entries}))
+        except BaseException as exc:
+            result.put((False, exc))
+
+    threading.Thread(target=_lookup, daemon=True).start()
+    try:
+        ok, payload = result.get(timeout=timeout)
+    except queue.Empty as exc:
+        raise TimeoutError("DNS lookup timed out") from exc
+    if not ok:
+        raise payload
+    return {str(addr) for addr in payload}
+
+
+def _parse_retry_after(header: str | None) -> float | None:
+    if header is None:
+        return 0.2
+    raw = header.strip()
+    if not raw:
+        return None
+    try:
+        delay = float(raw)
+    except ValueError:
+        try:
+            target = email.utils.parsedate_to_datetime(raw)
+        except (TypeError, ValueError, IndexError, OverflowError):
+            return None
+        if target.tzinfo is None:
+            target = target.replace(tzinfo=timezone.utc)
+        delay = (target - datetime.now(timezone.utc)).total_seconds()
+    if math.isnan(delay) or math.isinf(delay) or delay < 0:
+        return None
+    if delay > MAX_RETRY_AFTER_SECONDS:
+        return None
+    return delay
+
+
+def _read_bounded(
+    response: http.client.HTTPResponse,
+    connection: http.client.HTTPConnection,
+    deadline: float,
+) -> bytes:
+    buf = bytearray()
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Bank response timed out")
+        if connection.sock is not None:
+            connection.sock.settimeout(max(0.01, remaining))
+        chunk = response.read1(_READ_CHUNK_BYTES)
+        if not chunk:
+            break
+        buf.extend(chunk)
+        if len(buf) > _MAX_RESPONSE_BYTES:
+            raise RetrievalError("Bank response exceeds size limit")
+    if response.length is not None and response.length > 0:
+        raise http.client.IncompleteRead(bytes(buf), response.length)
+    return bytes(buf)
 
 
 class RetrievalError(ValueError):
@@ -92,7 +170,9 @@ def cipher(context: BankContext) -> MultiFernet:
         ) from exc
 
 
-def approved_url(context: BankContext, raw: str) -> tuple[str, int, bool, str]:
+def approved_url(
+    context: BankContext, raw: str, *, timeout: float = ATTEMPT_DEADLINE_SECONDS
+) -> tuple[str, int, bool, str]:
     try:
         url = urlsplit(raw)
         host = url.hostname
@@ -124,10 +204,7 @@ def approved_url(context: BankContext, raw: str) -> tuple[str, int, bool, str]:
             r"[A-Za-z0-9.:-]+", host
         ):
             raise ValueError
-        addresses = {
-            str(entry[4][0])
-            for entry in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-        }
+        addresses = _resolve_addresses(host, port, timeout)
         if not addresses or any(
             not ipaddress.ip_address(a).is_global
             and not (dev and ipaddress.ip_address(a).is_loopback)
@@ -135,6 +212,8 @@ def approved_url(context: BankContext, raw: str) -> tuple[str, int, bool, str]:
         ):
             raise ValueError
         return host, port, url.scheme == "https", sorted(addresses)[0]
+    except TimeoutError as exc:
+        raise RetrievalError("Bank DNS lookup timed out") from exc
     except (OSError, TypeError, ValueError) as exc:
         raise RetrievalError(
             "Connector origin is not approved or resolves to a prohibited address"
@@ -142,9 +221,15 @@ def approved_url(context: BankContext, raw: str) -> tuple[str, int, bool, str]:
 
 
 class PinnedHTTPS(http.client.HTTPSConnection):
-    def __init__(self, host: str, port: int, address: str):
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        address: str,
+        timeout: float = ATTEMPT_DEADLINE_SECONDS,
+    ):
         self.tls_context = ssl.create_default_context()
-        super().__init__(host, port, timeout=3, context=self.tls_context)
+        super().__init__(host, port, timeout=timeout, context=self.tls_context)
         self.address = address
 
     def connect(self) -> None:
@@ -175,12 +260,33 @@ class RESTConnector:
         params = {endpoint.reference_parameter: reference}
         if start is not None and end is not None:
             params.update(start=start, end=end)
+        total_deadline = time.monotonic() + TOTAL_DEADLINE_SECONDS
         for attempt in range(2):
-            host, port, tls, address = approved_url(self.context, self.config.base_url)
+            now = time.monotonic()
+            if now >= total_deadline:
+                raise RetrievalError("Bank connection failed or timed out")
+            attempt_deadline = min(total_deadline, now + ATTEMPT_DEADLINE_SECONDS)
+            try:
+                host, port, tls, address = approved_url(
+                    self.context,
+                    self.config.base_url,
+                    timeout=max(0.01, attempt_deadline - time.monotonic()),
+                )
+            except RetrievalError as exc:
+                if "timed out" in str(exc).lower() and not attempt:
+                    continue
+                raise
+            remaining = attempt_deadline - time.monotonic()
+            if remaining <= 0:
+                if attempt:
+                    raise RetrievalError("Bank connection failed or timed out")
+                continue
             connection = (
-                PinnedHTTPS(host, port, address)
+                PinnedHTTPS(host, port, address, timeout=max(0.01, remaining))
                 if tls
-                else http.client.HTTPConnection(address, port, timeout=3)
+                else http.client.HTTPConnection(
+                    address, port, timeout=max(0.01, remaining)
+                )
             )
             headers = {"Accept": "application/json", "Host": f"{host}:{port}"}
             if self.config.auth == "bearer" and self.secret:
@@ -189,19 +295,24 @@ class RESTConnector:
                 connection.request(
                     "GET", endpoint.path + "?" + urlencode(params), headers=headers
                 )
+                remaining = attempt_deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("Bank response timed out")
+                if connection.sock is not None:
+                    connection.sock.settimeout(max(0.01, remaining))
                 response = connection.getresponse()
                 if response.status in (429, 502, 503, 504):
                     if not attempt:
-                        time.sleep(0.2)
-                        continue
+                        delay = _parse_retry_after(response.getheader("Retry-After"))
+                        if delay is not None and time.monotonic() + delay < total_deadline:
+                            time.sleep(delay)
+                            continue
                     raise RetrievalError(
                         f"Temporary bank API failure ({response.status})"
                     )
                 if response.status != 200:
                     raise RetrievalError(f"Bank API returned HTTP {response.status}")
-                raw = response.read(2_000_001)
-                if len(raw) > 2_000_000:
-                    raise RetrievalError("Bank response exceeds size limit")
+                raw = _read_bounded(response, connection, attempt_deadline)
                 result = json.loads(raw)
                 if not isinstance(result, dict) or not isinstance(
                     result.get(endpoint.records_field), list
@@ -210,9 +321,16 @@ class RESTConnector:
                 rows = result[endpoint.records_field]
                 if len(rows) > 5000 or any(not isinstance(row, dict) for row in rows):
                     raise RetrievalError("Invalid bank record list")
-                return {"records": rows, "coverage": result.get("coverage")}
+                partial = bool(result.get("next_page")) or (
+                    result.get("has_more") is True
+                )
+                return {
+                    "records": rows,
+                    "coverage": result.get("coverage"),
+                    "partial": partial,
+                }
             except (OSError, http.client.HTTPException):
-                if attempt:
+                if attempt or time.monotonic() >= total_deadline:
                     raise RetrievalError(
                         "Bank connection failed or timed out"
                     ) from None

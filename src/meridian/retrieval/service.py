@@ -6,15 +6,70 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import text
+from sqlalchemy import Connection, text
 from sqlalchemy.exc import OperationalError
 
 from meridian.identity.banks import BankContext
 from meridian.intake.mapping import mapped_rows
 from meridian.intake.schemas import SCHEMAS, Kind
 from meridian.intake.service import IntakeError, ingest_records, lookup
-from meridian.retrieval.connector import Capability, RetrievalError, load_connector
+from meridian.retrieval.connector import (
+    Capability,
+    Endpoint,
+    RetrievalError,
+    load_connector,
+)
 from meridian.retrieval.subject import resolve_subject, subject_limitation
+
+
+def validate_response_contract(
+    conn: Connection | None,
+    capability: Capability,
+    kind: Kind,
+    endpoint: Endpoint,
+    raw: list[dict[str, Any]],
+    reference: str,
+    start: datetime | None = None,
+    end: datetime | None = None,
+    *,
+    require_records: bool = False,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Apply template mapping, canonical validation, and identifier/window checks."""
+    if require_records and not raw:
+        raise RetrievalError(
+            "No records returned for test reference; contract could not be verified"
+        )
+    rows = raw
+    if endpoint.template_id:
+        if conn is None:
+            raise RetrievalError("Response schema changed or mapping unavailable")
+        template = (
+            conn.execute(
+                text(
+                    "SELECT headers,mapping FROM intake_templates WHERE "
+                    "template_id=:id AND kind=:kind"
+                ),
+                {"id": endpoint.template_id, "kind": kind},
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if not template or any(set(row) != set(template["headers"]) for row in raw):
+            raise RetrievalError("Response schema changed or mapping unavailable")
+        rows = mapped_rows(kind, template["headers"], raw, template["mapping"])
+    validated = [
+        SCHEMAS[kind].model_validate(row).model_dump(mode="json") for row in rows
+    ]
+    if capability != "history" and any(
+        row["external_id"] != reference for row in validated
+    ):
+        raise RetrievalError("Bank response does not match requested identifier")
+    if capability == "history" and start is not None and end is not None:
+        for row in validated:
+            occurred = datetime.fromisoformat(row["occurred_at"])
+            if not start <= occurred < end:
+                raise RetrievalError("Transaction outside requested history window")
+    return rows, validated
 
 
 class Retrieval:
@@ -75,44 +130,15 @@ class Retrieval:
             )
             raw = response["records"]
             endpoint = self.connector.config.endpoints[capability]
-            rows = raw
             if endpoint.template_id:
                 with self.context.engine().connect() as conn:
-                    template = (
-                        conn.execute(
-                            text(
-                                "SELECT headers,mapping FROM intake_templates WHERE "
-                                "template_id=:id AND kind=:kind"
-                            ),
-                            {"id": endpoint.template_id, "kind": kind},
-                        )
-                        .mappings()
-                        .one_or_none()
+                    rows, validated = validate_response_contract(
+                        conn, capability, kind, endpoint, raw, reference, start, end
                     )
-                if not template or any(
-                    set(row) != set(template["headers"]) for row in raw
-                ):
-                    raise RetrievalError(
-                        "Response schema changed or mapping unavailable"
-                    )
-                rows = mapped_rows(kind, template["headers"], raw, template["mapping"])
-            validated = [
-                SCHEMAS[kind].model_validate(row).model_dump(mode="json")
-                for row in rows
-            ]
-            if capability != "history" and any(
-                row["external_id"] != reference for row in validated
-            ):
-                raise RetrievalError(
-                    "Bank response does not match requested identifier"
+            else:
+                rows, validated = validate_response_contract(
+                    None, capability, kind, endpoint, raw, reference, start, end
                 )
-            if capability == "history":
-                for row in validated:
-                    occurred = datetime.fromisoformat(row["occurred_at"])
-                    if not start or not end or not start <= occurred < end:
-                        raise RetrievalError(
-                            "Transaction outside requested history window"
-                        )
             for row in validated:
                 if kind == "account":
                     self.ensure("customer", row["customer_external_id"])
@@ -172,6 +198,8 @@ class Retrieval:
                     duplicates=result["duplicates"],
                 )
             event.update(status="retrieved" if rows else "empty", retrieved=len(rows))
+            if response.get("partial"):
+                event["partial"] = True
             return response
         except RetrievalError as exc:
             event.update(status="failed", reason=str(exc))
@@ -375,9 +403,14 @@ def retrieve_for_case(
     )
     progress("Reconciling supporting records")
     after = local_history()
+    partial_response = bool(response and response.get("partial"))
     declared = response.get("coverage") if response else None
     confirmed_start = confirmed_end = None
-    if isinstance(declared, dict) and declared.get("complete") is True:
+    if (
+        not partial_response
+        and isinstance(declared, dict)
+        and declared.get("complete") is True
+    ):
         try:
             lower = datetime.fromisoformat(declared["start"])
             upper = datetime.fromisoformat(declared["end"])
@@ -391,7 +424,9 @@ def retrieve_for_case(
                 confirmed_start, confirmed_end = max(start, lower), min(end, upper)
         except (KeyError, ValueError, TypeError):
             pass
-    complete = bool(confirmed_start == start and confirmed_end == end)
+    complete = bool(
+        not partial_response and confirmed_start == start and confirmed_end == end
+    )
     missing_ranges = []
     if confirmed_start and confirmed_end:
         if start < confirmed_start:
@@ -408,6 +443,11 @@ def retrieve_for_case(
             "velocity and graph findings use available records only"
         ]
     )
+    if partial_response:
+        limitations.append(
+            "Bank API returned paginated/partial results (next_page/has_more); "
+            "subsequent pages were not retrieved"
+        )
     if tx["destination_account_id"] is None:
         limitations.append(
             "Destination account unavailable; beneficiary and graph checks may be "
@@ -436,6 +476,7 @@ def retrieve_for_case(
             if confirmed_start and confirmed_end
             else None,
             "complete": complete,
+            "partial": partial_response,
             "unconfirmed_ranges": missing_ranges,
             "scope": "customer outgoing transactions",
         },

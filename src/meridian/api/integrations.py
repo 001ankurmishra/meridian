@@ -804,6 +804,9 @@ def test_connection(
     data: ConnectionTest,
     context: BankContext = Depends(administrative_permission("manage_connectors")),
 ) -> Any:
+    from meridian.intake.schemas import Kind
+    from meridian.retrieval.service import validate_response_contract
+
     if not allowed("connector-test", str(context.identity_id), 12):
         raise HTTPException(
             429, "Connector test rate limit exceeded", headers={"Retry-After": "60"}
@@ -813,12 +816,60 @@ def test_connection(
         if connector is None:
             raise RetrievalError("Connector not configured")
         response = connector.fetch(data.capability, data.reference)
-        outcome: dict[str, Any] = {
-            "connected": True,
-            "records": len(response["records"]),
-        }
     except RetrievalError as exc:
-        outcome = {"connected": False, "reason": str(exc)}
+        outcome: dict[str, Any] = {
+            "connected": False,
+            "transport_ok": False,
+            "contract_valid": False,
+            "contract_reason": None,
+            "reason": str(exc),
+        }
+    else:
+        records = response["records"]
+        partial = bool(response.get("partial"))
+        endpoint = connector.config.endpoints[data.capability]
+        kind: Kind = (
+            "transaction"
+            if data.capability == "history"
+            else "customer"
+            if data.capability == "counterparty"
+            else data.capability
+        )
+        try:
+            with context.engine().connect() as conn:
+                validate_response_contract(
+                    conn,
+                    data.capability,
+                    kind,
+                    endpoint,
+                    records,
+                    data.reference,
+                    require_records=True,
+                )
+        except (RetrievalError, ValueError, KeyError, TypeError) as exc:
+            reason = (
+                str(exc)
+                if isinstance(exc, RetrievalError)
+                else "Bank records failed canonical contract validation"
+            )
+            outcome = {
+                "connected": False,
+                "transport_ok": True,
+                "contract_valid": False,
+                "contract_reason": reason,
+                "reason": reason,
+                "records": len(records),
+                "partial": partial,
+            }
+        else:
+            outcome = {
+                "connected": True,
+                "transport_ok": True,
+                "contract_valid": True,
+                "contract_reason": None,
+                "records": len(records),
+                "partial": partial,
+            }
     with context.engine().begin() as conn:
         record_audit_event(
             conn,
