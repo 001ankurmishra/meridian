@@ -251,7 +251,7 @@ def test_h02_snapshot_v4_pins_full_history_and_gate_blocks_pinned_and_window_mov
         )
     before = assemble_report(app_role_engine, run_id)
     assert before.report_context is not None
-    assert before.report_context["snapshot_version"] == 4
+    assert before.report_context["snapshot_version"] == 5
     assert before.stale_source_notice is None
     pinned = {row["external_id"]: row["version"] for row in before.report_context["source_manifest"]}
     assert pinned[seeded["c_subj"]] == 1

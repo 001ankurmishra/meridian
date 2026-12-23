@@ -447,7 +447,7 @@ def assemble_report(
             if isinstance(frozen_snapshot, dict) and not customer_snapshot
             else None
         )
-        if report_context and report_context.get("snapshot_version") in (3, 4):
+        if report_context and report_context.get("snapshot_version") in (3, 4, 5):
             citations = [
                 {
                     k: c.get(k)
@@ -480,7 +480,7 @@ def assemble_report(
                 if policies
                 else []
             )
-        if report_context and report_context.get("snapshot_version") in (2, 3, 4):
+        if report_context and report_context.get("snapshot_version") in (2, 3, 4, 5):
             configuration = report_context.get("configuration")
             policy_versions = report_context.get("policy_versions")
         from meridian.intake.corrections import detect_stale_sources

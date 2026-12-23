@@ -320,7 +320,7 @@ def test_snapshot_v3_contents_and_pinned_policy_citations(
     before = assemble_report(app_role_engine, run_id)
     rc = before.report_context
     assert rc is not None
-    assert rc["snapshot_version"] == 4
+    assert rc["snapshot_version"] == 5
     assert rc["engine_version"]
     assert rc["embedding_model"] == {"name": MODEL_NAME, "revision": MODEL_REVISION}
     assert rc["coverage"]["history"]["complete"] is True
@@ -384,7 +384,7 @@ def test_bank_run_without_job_id_still_captures_snapshot_v3(
         )
     report = assemble_report(app_role_engine, run_id)
     assert report.report_context is not None
-    assert report.report_context["snapshot_version"] == 4
+    assert report.report_context["snapshot_version"] == 5
     assert report.report_context["audit"]["bank_id"] == "bank-a"
     assert report.report_context["audit"]["job_id"] is None
 

@@ -270,6 +270,7 @@ def orchestrate_investigation(
 
     tx_outcome: TransactionOutcome | None = None
     graph_outcome: GraphOutcome | None = None
+    graph_scope: dict[str, Any] | None = None
     policy_outcome: PolicyOutcome | None = None
 
     # Step 4.3 - Agent Dispatch on a single REPEATABLE READ read-only snapshot
@@ -350,6 +351,25 @@ def orchestrate_investigation(
                     agent_run_id=agent_run_id,
                     cycle_result=graph_dispatch_result.cycle_result,
                     chain_result=graph_dispatch_result.chain_result,
+                )
+                from meridian.agents.graph.subgraph import capture_graph_scope
+
+                extra_rels: list[uuid.UUID] = []
+                if isinstance(graph_dispatch_result.cycle_result, CycleFound):
+                    extra_rels.extend(
+                        graph_dispatch_result.cycle_result.cycle_relationship_ids
+                    )
+                if isinstance(graph_dispatch_result.chain_result, ChainDepthComputed):
+                    extra_rels.extend(
+                        graph_dispatch_result.chain_result.chain_relationship_ids
+                    )
+                graph_scope = capture_graph_scope(
+                    read_conn,
+                    tx_result.source_account_id,
+                    max_hops=parameters.graph_hops if parameters else 3,
+                    relationship_hops=parameters.relationship_hops if parameters else 4,
+                    as_of=graph_as_of,
+                    extra_relationship_ids=tuple(extra_rels),
                 )
             except Exception as e:
                 if fatal_error is None:
@@ -648,6 +668,7 @@ def orchestrate_investigation(
                         identity_id=bank_context.identity_id,
                         identity_kind=bank_context.kind,
                         authorized_by=authorized_by,
+                        graph_scope=graph_scope,
                     )
         except Exception as e:
             with engine.begin() as conn:

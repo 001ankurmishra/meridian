@@ -307,7 +307,12 @@ def affected_runs_for_record(conn: Connection, kind: str, internal_id: uuid.UUID
             "    OR EXISTS ("
             "      SELECT 1 FROM evidence e "
             "      WHERE e.investigation_run_id = r.investigation_run_id "
-            "        AND e.reference_table = 'transactions' AND e.reference_id = :id"
+            "        AND e.reference_table IN ('transactions', 'graph_relationships') "
+            "        AND e.reference_id = :id"
+            "    ) "
+            "    OR EXISTS ("
+            "      SELECT 1 FROM jsonb_array_elements(COALESCE(ctx.details->'graph_scope'->'edges', '[]'::jsonb)) ge "
+            "      WHERE ge->>'relationship_id' = :id_text"
             "    ) "
             "    OR EXISTS ("
             "      SELECT 1 FROM jsonb_array_elements(COALESCE(ctx.details->'transactions', '[]'::jsonb)) tx "
@@ -773,13 +778,39 @@ def detect_stale_sources(
                     "reason": "pinned_record_updated",
                 }
 
-    # 3) Applied head-moving corrections after cutoff (covers legacy runs & transactions moving into/out of window).
+    # 3) Applied head-moving corrections after cutoff (covers legacy runs, window entry/exit, and graph scope).
     if cutoff_at is not None:
+        graph_scope = (
+            context.get("graph_scope")
+            if isinstance(context.get("graph_scope"), dict)
+            else None
+        )
+        in_scope_accounts: set[str] = (
+            {str(a) for a in (graph_scope.get("reachable_account_ids") or [])}
+            if graph_scope is not None
+            else set()
+        )
+        graph_as_of = (
+            _parse_utc(graph_scope.get("graph_as_of"))
+            if graph_scope is not None
+            else None
+        )
+        ran_graph = bool(
+            conn.scalar(
+                text(
+                    "SELECT 1 FROM agent_runs "
+                    "WHERE investigation_run_id = :rid AND agent_name = 'GraphAgent' "
+                    "LIMIT 1"
+                ),
+                {"rid": investigation_run_id},
+            )
+        )
         proposals = conn.execute(
             text(
                 "SELECT p.proposal_id, p.kind, p.external_id, p.internal_id, "
                 "       p.base_version, p.applied_version, p.applied_at, "
                 "       vb.canonical AS old_canonical, va.canonical AS new_canonical, "
+                "       t.source_account_id, t.destination_account_id, "
                 "       acc.customer_id AS source_customer_id "
                 "FROM intake_correction_proposals p "
                 "JOIN intake_record_versions vb "
@@ -806,18 +837,20 @@ def detect_stale_sources(
                     "applied_version": int(p["applied_version"]),
                     "reason": "referenced_record_updated",
                 }
-            elif (
-                p["kind"] == "transaction"
-                and subject_customer_id is not None
+                continue
+            if p["kind"] != "transaction" or hit_key in hits:
+                continue
+            old_occ = _parse_utc((p["old_canonical"] or {}).get("occurred_at"))
+            new_occ = _parse_utc((p["new_canonical"] or {}).get("occurred_at"))
+            if (
+                subject_customer_id is not None
                 and str(p["source_customer_id"]) == str(subject_customer_id)
                 and window_start is not None
                 and window_end is not None
             ):
-                old_occ = _parse_utc((p["old_canonical"] or {}).get("occurred_at"))
-                new_occ = _parse_utc((p["new_canonical"] or {}).get("occurred_at"))
                 old_in = old_occ is not None and window_start <= old_occ <= window_end
                 new_in = new_occ is not None and window_start <= new_occ <= window_end
-                if (old_in or new_in) and hit_key not in hits:
+                if old_in or new_in:
                     hits[hit_key] = {
                         "proposal_id": str(p["proposal_id"]),
                         "kind": p["kind"],
@@ -826,6 +859,35 @@ def detect_stale_sources(
                         "applied_version": int(p["applied_version"]),
                         "reason": "history_window_changed",
                     }
+                    continue
+            if graph_scope is not None:
+                src_acct = str(p["source_account_id"]) if p["source_account_id"] is not None else ""
+                dst_acct = str(p["destination_account_id"]) if p["destination_account_id"] is not None else ""
+                if (
+                    old_occ != new_occ
+                    and graph_as_of is not None
+                    and (src_acct in in_scope_accounts or dst_acct in in_scope_accounts)
+                ):
+                    old_le = old_occ is not None and old_occ <= graph_as_of
+                    new_le = new_occ is not None and new_occ <= graph_as_of
+                    if old_le != new_le:
+                        hits[hit_key] = {
+                            "proposal_id": str(p["proposal_id"]),
+                            "kind": p["kind"],
+                            "external_id": p["external_id"],
+                            "internal_id": iid_str,
+                            "applied_version": int(p["applied_version"]),
+                            "reason": "graph_as_of_crossed",
+                        }
+            elif ran_graph and old_occ != new_occ:
+                hits[hit_key] = {
+                    "proposal_id": str(p["proposal_id"]),
+                    "kind": p["kind"],
+                    "external_id": p["external_id"],
+                    "internal_id": iid_str,
+                    "applied_version": int(p["applied_version"]),
+                    "reason": "graph_scope_unavailable_occurred_at_changed",
+                }
 
     if not hits:
         return None

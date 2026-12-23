@@ -376,3 +376,90 @@ def find_simple_paths(
         paths=tuple(paths),
         truncated=truncated,
     )
+
+
+def capture_graph_scope(
+    engine: Engine | Connection,
+    source_account_id: uuid.UUID,
+    *,
+    max_hops: int,
+    relationship_hops: int,
+    as_of: datetime | None = None,
+    extra_relationship_ids: tuple[uuid.UUID, ...] = (),
+) -> dict[str, Any]:
+    """Capture bounded graph scope and mapped/unmapped TRANSACTED_WITH edges."""
+    scope_hops = max(max_hops, relationship_hops, 1)
+    ctx = nullcontext(engine) if isinstance(engine, Connection) else engine.connect()
+    with ctx as conn:
+        start_entity_id = get_entity_id_for_account(conn, source_account_id)
+        sg = get_bounded_subgraph(conn, start_entity_id, scope_hops, as_of=as_of)
+
+        reachable_accounts: set[str] = {str(source_account_id)}
+        if sg.node_entity_ids:
+            for ref_id in conn.scalars(
+                text(
+                    "SELECT reference_id FROM entities "
+                    "WHERE entity_type = 'account' AND entity_id = ANY(:eids)"
+                ),
+                {"eids": list(sg.node_entity_ids)},
+            ):
+                if ref_id is not None:
+                    reachable_accounts.add(str(ref_id))
+
+        rel_ids = sorted(set(sg.relationship_ids) | set(extra_relationship_ids))
+        edges: list[dict[str, Any]] = []
+        pinned_tx_ids: list[str] = []
+        unmapped_rel_ids: list[str] = []
+        if rel_ids:
+            for row in conn.execute(
+                text(
+                    "SELECT g.relationship_id, g.first_observed_at, "
+                    "       g.last_observed_at, "
+                    "       t.transaction_id AS mapped_transaction_id "
+                    "FROM graph_relationships g "
+                    "LEFT JOIN transactions t ON t.transaction_id = g.relationship_id "
+                    "WHERE g.relationship_id = ANY(:rids) "
+                    "  AND g.relationship_type = 'TRANSACTED_WITH' "
+                    "ORDER BY g.relationship_id"
+                ),
+                {"rids": rel_ids},
+            ).mappings():
+                rid_str = str(row["relationship_id"])
+                mapped_id = (
+                    str(row["mapped_transaction_id"])
+                    if row["mapped_transaction_id"] is not None
+                    else None
+                )
+                edges.append(
+                    {
+                        "relationship_id": rid_str,
+                        "first_observed_at": (
+                            row["first_observed_at"].isoformat()
+                            if row["first_observed_at"] is not None
+                            else None
+                        ),
+                        "last_observed_at": (
+                            row["last_observed_at"].isoformat()
+                            if row["last_observed_at"] is not None
+                            else None
+                        ),
+                        "mapped_transaction_id": mapped_id,
+                    }
+                )
+                if mapped_id is not None:
+                    pinned_tx_ids.append(mapped_id)
+                else:
+                    unmapped_rel_ids.append(rid_str)
+
+    return {
+        "subject_account_id": str(source_account_id),
+        "max_hops": max_hops,
+        "relationship_hops": relationship_hops,
+        "scope_hops": scope_hops,
+        "graph_as_of": as_of.isoformat() if isinstance(as_of, datetime) else None,
+        "truncated": bool(sg.truncated),
+        "reachable_account_ids": sorted(reachable_accounts),
+        "edges": edges,
+        "pinned_transaction_ids": sorted(set(pinned_tx_ids)),
+        "unmapped_relationship_ids": sorted(set(unmapped_rel_ids)),
+    }

@@ -35,6 +35,7 @@ def capture_context(
     identity_id: UUID | None = None,
     identity_kind: str | None = None,
     authorized_by: UUID | None = None,
+    graph_scope: dict[str, Any] | None = None,
 ) -> None:
     """Capture only alert facts and source records referenced by this run, once."""
     args = {"id": run_id}
@@ -197,7 +198,11 @@ def capture_context(
                     },
                 ).all()
             )
-    if window_tx_ids:
+    extra_tx_ids: set[UUID] = set(window_tx_ids)
+    if graph_scope:
+        for tx_id_str in graph_scope.get("pinned_transaction_ids") or []:
+            extra_tx_ids.add(UUID(str(tx_id_str)))
+    if extra_tx_ids:
         transactions = (
             conn.execute(
                 text("""
@@ -212,7 +217,7 @@ def capture_context(
                 AND coverage->'subject'->>'direction' IN ('outgoing','incoming','internal'))
             ORDER BY t.occurred_at,t.transaction_id
         """),
-                {**args, "wids": list(window_tx_ids)},
+                {**args, "wids": list(extra_tx_ids)},
             )
             .mappings()
             .all()
@@ -327,13 +332,14 @@ def capture_context(
         watchlist_entries_used.append(item)
     details = jsonable_encoder(
         {
-            "snapshot_version": 4,
+            "snapshot_version": 5,
             "engine_version": ENGINE_VERSION,
             "embedding_model": {"name": MODEL_NAME, "revision": MODEL_REVISION},
             "captured_at": conn.scalar(text("SELECT clock_timestamp()")),
             "alert": dict(alert),
             "subject": (coverage or {}).get("subject"),
             "history_window": history_window,
+            "graph_scope": graph_scope,
             "coverage": coverage,
             "source_manifest": manifest,
             "beneficiaries_used": beneficiaries_used,
