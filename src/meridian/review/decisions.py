@@ -167,6 +167,11 @@ def record_human_decision(
                 raise DecisionValidationError(
                     "APPROVE and REJECT require an outgoing or internal subject direction."
                 )
+            from meridian.intake.corrections import detect_stale_sources
+
+            stale = detect_stale_sources(conn, investigation_run_id)
+            if stale is not None:
+                raise DecisionValidationError(str(stale["warning"]))
             try:
                 report = assemble_report(conn, investigation_run_id)
             except (InsufficientEvidenceError, ValueError):

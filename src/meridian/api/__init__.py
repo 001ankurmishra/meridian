@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from meridian.api.auth import router as auth_router
 from meridian.api.cases import router as cases_router
 from meridian.api.copilot import router as copilot_router
+from meridian.api.corrections import router as corrections_router
 from meridian.api.imports import router as imports_router
 from meridian.api.integrations import external
 from meridian.api.integrations import router as integration_router
@@ -19,6 +20,7 @@ api_router.include_router(cases_router, prefix="/cases", tags=["cases"])
 api_router.include_router(copilot_router, prefix="/cases", tags=["copilot"])
 
 api_router.include_router(imports_router, tags=["intake"])
+api_router.include_router(corrections_router, tags=["corrections"])
 
 
 api_router.include_router(integration_router, tags=["integration settings"])

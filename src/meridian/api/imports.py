@@ -454,7 +454,12 @@ def validate(
         with conn.begin_nested() as preview:
             result = compact(
                 process_rows(
-                    conn, data.kind, rows, batch["source"], context.identity_id
+                    conn,
+                    data.kind,
+                    rows,
+                    batch["source"],
+                    context.identity_id,
+                    propose_corrections=True,
                 )
             )
             preview.rollback()
@@ -558,12 +563,36 @@ def confirm(
             batch["kind"], batch["headers"], batch["rows"], batch["mapping"]
         )
         result = process_rows(
-            conn, batch["kind"], rows, batch["source"], context.identity_id
+            conn,
+            batch["kind"],
+            rows,
+            batch["source"],
+            context.identity_id,
+            propose_corrections=True,
         )
         if compact(result) != {k: v for k, v in validation.items() if k != "receipt"}:
             raise HTTPException(
                 409, "Bank records changed since validation. Validate again."
             )
+        correction_proposals = []
+        if result.get("corrections"):
+            from meridian.intake.corrections import propose_correction
+            from meridian.intake.schemas import SCHEMAS
+
+            for item in result["corrections"]:
+                rec = SCHEMAS[batch["kind"]].model_validate(item["after"])
+                correction_proposals.append(
+                    propose_correction(
+                        conn,
+                        kind=batch["kind"],
+                        record=rec,
+                        source=batch["source"],
+                        channel="file",
+                        proposed_by=context.identity_id,
+                        reason=f"File import {batch['source']} row {item['row']}",
+                    )
+                )
+        result["correction_proposals"] = correction_proposals
         if batch["kind"] == "alert":
             from meridian.jobs import submit_rows
 

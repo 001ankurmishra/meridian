@@ -7,7 +7,7 @@ import json
 import logging
 import os
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
@@ -137,19 +137,6 @@ def capture_context(
                 "destination_account_id",
             )
         )
-    manifest = []
-    for record in conn.execute(
-        text("""
-        SELECT kind,external_id,internal_id,first_source,imported_at,canonical
-        FROM intake_records WHERE internal_id=ANY(:ids) ORDER BY kind,external_id
-    """),
-        {"ids": list(ids - {None})},
-    ).mappings():
-        entry = dict(record)
-        entry["canonical_sha256"] = hashlib.sha256(
-            encode(entry.pop("canonical")).encode()
-        ).hexdigest()
-        manifest.append(entry)
     configuration = (
         conn.execute(
             text("""
@@ -162,6 +149,123 @@ def capture_context(
         .mappings()
         .one_or_none()
     )
+    coverage = conn.scalar(
+        text(
+            "SELECT coverage FROM investigation_coverage WHERE investigation_run_id=:id"
+        ),
+        args,
+    )
+    subject = (coverage or {}).get("subject") or {}
+    # Pin EVERY transaction in the subject's history window (including un-cited rows)
+    # when outgoing/internal checks are supported so v4 snapshots catch window drift.
+    history_window: dict[str, Any] | None = None
+    window_tx_ids: set[UUID] = set()
+    if subject.get("direction") in ("outgoing", "internal") and alert["transaction_id"]:
+        trig_occ = conn.scalar(
+            text("SELECT occurred_at FROM transactions WHERE transaction_id=:tid"),
+            {"tid": alert["transaction_id"]},
+        )
+        cfg_params = (dict(configuration).get("parameters") if configuration else None) or {}
+        history_days = int(cfg_params.get("history_days", 90))
+        velocity_hours = int(cfg_params.get("velocity_hours", 24))
+        subject_customer_id = subject.get("customer_id") or alert["customer_id"]
+        if trig_occ is not None and subject_customer_id is not None:
+            lookback = max(timedelta(days=history_days), timedelta(hours=velocity_hours))
+            win_start = trig_occ - lookback
+            win_end = trig_occ
+            history_window = {
+                "customer_id": subject_customer_id,
+                "start": win_start,
+                "end": win_end,
+                "history_days": history_days,
+                "velocity_hours": velocity_hours,
+            }
+            window_tx_ids = set(
+                conn.scalars(
+                    text("""
+                    SELECT t.transaction_id
+                    FROM transactions t
+                    JOIN accounts a ON a.account_id = t.source_account_id
+                    WHERE a.customer_id = :cust
+                      AND t.occurred_at >= :win_start
+                      AND t.occurred_at <= :win_end
+                    """),
+                    {
+                        "cust": UUID(str(subject_customer_id)),
+                        "win_start": win_start,
+                        "win_end": win_end,
+                    },
+                ).all()
+            )
+    if window_tx_ids:
+        transactions = (
+            conn.execute(
+                text("""
+            SELECT DISTINCT t.transaction_id,t.amount::text AS amount,t.currency,t.occurred_at,
+                t.transaction_type,t.source,t.source_account_id,t.destination_account_id,t.created_at
+            FROM transactions t
+            WHERE t.transaction_id = ANY(:wids)
+            OR EXISTS (SELECT 1 FROM evidence e WHERE e.reference_id=t.transaction_id
+                AND e.investigation_run_id=:id AND e.reference_table='transactions')
+            OR t.transaction_id=(SELECT CAST(coverage->'subject'->>'transaction_id' AS uuid)
+                FROM investigation_coverage WHERE investigation_run_id=:id
+                AND coverage->'subject'->>'direction' IN ('outgoing','incoming','internal'))
+            ORDER BY t.occurred_at,t.transaction_id
+        """),
+                {**args, "wids": list(window_tx_ids)},
+            )
+            .mappings()
+            .all()
+        )
+        ids = {alert["alert_id"], alert["customer_id"]}
+        for transaction in transactions:
+            ids.update(
+                transaction[name]
+                for name in (
+                    "transaction_id",
+                    "source_account_id",
+                    "destination_account_id",
+                )
+            )
+        manifest = []
+        for record in conn.execute(
+            text("""
+            SELECT r.kind,r.external_id,r.internal_id,r.first_source,r.imported_at,
+                   h.current_version AS version,v.canonical,v.canonical_sha256,
+                   v.source,v.source_effective_at,v.recorded_at
+            FROM intake_records r
+            LEFT JOIN intake_record_heads h ON h.kind=r.kind AND h.external_id=r.external_id
+            LEFT JOIN intake_record_versions v
+              ON v.kind=h.kind AND v.external_id=h.external_id AND v.version=h.current_version
+            WHERE r.internal_id=ANY(:ids) ORDER BY r.kind,r.external_id
+        """),
+            {"ids": list(ids - {None})},
+        ).mappings():
+            entry = dict(record)
+            canon = entry.pop("canonical")
+            if entry["canonical_sha256"] is None and canon is not None:
+                entry["canonical_sha256"] = hashlib.sha256(encode(canon).encode()).hexdigest()
+            manifest.append(entry)
+    else:
+        manifest = []
+        for record in conn.execute(
+            text("""
+            SELECT r.kind,r.external_id,r.internal_id,r.first_source,r.imported_at,
+                   h.current_version AS version,v.canonical,v.canonical_sha256,
+                   v.source,v.source_effective_at,v.recorded_at
+            FROM intake_records r
+            LEFT JOIN intake_record_heads h ON h.kind=r.kind AND h.external_id=r.external_id
+            LEFT JOIN intake_record_versions v
+              ON v.kind=h.kind AND v.external_id=h.external_id AND v.version=h.current_version
+            WHERE r.internal_id=ANY(:ids) ORDER BY r.kind,r.external_id
+        """),
+            {"ids": list(ids - {None})},
+        ).mappings():
+            entry = dict(record)
+            canon = entry.pop("canonical")
+            if entry["canonical_sha256"] is None and canon is not None:
+                entry["canonical_sha256"] = hashlib.sha256(encode(canon).encode()).hexdigest()
+            manifest.append(entry)
     policies = (
         conn.execute(
             text("""
@@ -221,20 +325,15 @@ def capture_context(
         item = dict(row)
         item["record_sha256"] = hashlib.sha256(encode(item).encode()).hexdigest()
         watchlist_entries_used.append(item)
-    coverage = conn.scalar(
-        text(
-            "SELECT coverage FROM investigation_coverage WHERE investigation_run_id=:id"
-        ),
-        args,
-    )
     details = jsonable_encoder(
         {
-            "snapshot_version": 3,
+            "snapshot_version": 4,
             "engine_version": ENGINE_VERSION,
             "embedding_model": {"name": MODEL_NAME, "revision": MODEL_REVISION},
             "captured_at": conn.scalar(text("SELECT clock_timestamp()")),
             "alert": dict(alert),
             "subject": (coverage or {}).get("subject"),
+            "history_window": history_window,
             "coverage": coverage,
             "source_manifest": manifest,
             "beneficiaries_used": beneficiaries_used,

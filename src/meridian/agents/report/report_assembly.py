@@ -68,6 +68,7 @@ class InvestigationReport:
     narrative: dict[str, Any] | None = None
     subject_integrity_issue: dict[str, Any] | None = None
     evidence_integrity_issue: dict[str, Any] | None = None
+    stale_source_notice: dict[str, Any] | None = None
 
 
 def assemble_report(
@@ -435,7 +436,18 @@ def assemble_report(
             ),
             {"id": investigation_run_id},
         )
-        if report_context and report_context.get("snapshot_version") == 3:
+        frozen_snapshot = conn.scalar(
+            text(
+                "SELECT details FROM investigation_frozen_snapshots WHERE investigation_run_id=:id"
+            ),
+            {"id": investigation_run_id},
+        )
+        frozen_customer = (
+            (frozen_snapshot or {}).get("customer")
+            if isinstance(frozen_snapshot, dict) and not customer_snapshot
+            else None
+        )
+        if report_context and report_context.get("snapshot_version") in (3, 4):
             citations = [
                 {
                     k: c.get(k)
@@ -468,9 +480,12 @@ def assemble_report(
                 if policies
                 else []
             )
-        if report_context and report_context.get("snapshot_version") in (2, 3):
+        if report_context and report_context.get("snapshot_version") in (2, 3, 4):
             configuration = report_context.get("configuration")
             policy_versions = report_context.get("policy_versions")
+        from meridian.intake.corrections import detect_stale_sources
+
+        stale_source_notice = detect_stale_sources(conn, investigation_run_id)
         narrative = conn.scalar(
             text(
                 "SELECT result FROM investigation_narratives WHERE investigation_run_id=:id ORDER BY attempt DESC LIMIT 1"
@@ -483,18 +498,31 @@ def assemble_report(
             customer_name=(
                 customer_snapshot.get("name")
                 if customer_snapshot
-                else customer_row.full_name
+                else (
+                    frozen_customer.get("name")
+                    if frozen_customer is not None
+                    else customer_row.full_name
+                )
             )
             or "Customer information unavailable",
             is_synthetic=bool(
                 customer_snapshot.get("is_synthetic")
                 if customer_snapshot.get("is_synthetic") is not None
-                else customer_row.is_synthetic
+                else (
+                    frozen_customer.get("is_synthetic")
+                    if frozen_customer is not None
+                    and frozen_customer.get("is_synthetic") is not None
+                    else customer_row.is_synthetic
+                )
             ),
             risk_level=(
                 customer_snapshot.get("risk_level")
                 if customer_snapshot
-                else customer_row.kyc_risk_rating
+                else (
+                    frozen_customer.get("risk_level")
+                    if frozen_customer is not None
+                    else customer_row.kyc_risk_rating
+                )
             )
             or "UNKNOWN",
             evidence_completeness_status=run_status,
@@ -515,4 +543,5 @@ def assemble_report(
             narrative=narrative,
             subject_integrity_issue=run_row.subject_integrity_issue,
             evidence_integrity_issue=run_row.evidence_integrity_issue,
+            stale_source_notice=stale_source_notice,
         )

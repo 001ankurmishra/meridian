@@ -256,6 +256,20 @@ def apply_record(
     )
     if existing:
         if existing["canonical"] != data:
+            matched_version = conn.scalar(
+                text(
+                    "SELECT version FROM intake_record_versions "
+                    "WHERE kind=:kind AND external_id=:ref "
+                    "  AND canonical=CAST(:payload AS jsonb) "
+                    "ORDER BY version ASC LIMIT 1"
+                ),
+                {"kind": kind, "ref": record.external_id, "payload": encode(data)},
+            )
+            if matched_version is not None:
+                raise IntakeError(
+                    f"conflicting external identifier; payload matches superseded "
+                    f"version {matched_version}"
+                )
             differences = sorted(
                 key for key in data if data[key] != existing["canonical"].get(key)
             )
@@ -321,12 +335,36 @@ def process_rows(
     actor: UUID,
     actor_type: str = "human",
     allow_unresolved: bool = False,
+    *,
+    propose_corrections: bool = False,
 ) -> dict[str, Any]:
     results: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
+    corrections: list[dict[str, Any]] = []
     for index, row in enumerate(rows, start=2):
         try:
             record = SCHEMAS[kind].model_validate(row)
+            if propose_corrections:
+                from meridian.intake.corrections import classify_incoming_record
+
+                verdict, info = classify_incoming_record(conn, kind, record)
+                if verdict == "correctable":
+                    corrections.append(
+                        {
+                            "row": index,
+                            "external_id": record.external_id,
+                            "base_version": info["base_version"],
+                            "changed_fields": info["changed_fields"],
+                            "before": info["before"],
+                            "after": info["after"],
+                        }
+                    )
+                    continue
+                if verdict in ("superseded_conflict", "unsupported_conflict"):
+                    errors.append(
+                        {"row": index, "field": "record", "message": str(info["reason"])}
+                    )
+                    continue
             with conn.begin_nested():
                 result = apply_record(
                     conn, kind, record, source, actor, actor_type, allow_unresolved
@@ -347,12 +385,15 @@ def process_rows(
     if not errors:
         conn.execute(text("SELECT public.reconcile_intake_customers()"))
         conn.execute(text("SELECT public.reconcile_intake_links()"))
-    return {
+    output: dict[str, Any] = {
         "errors": errors,
         "records": results,
         "created": sum(not r["duplicate"] for r in results),
         "duplicates": sum(r["duplicate"] for r in results),
     }
+    if propose_corrections:
+        output["corrections"] = corrections
+    return output
 
 
 def ingest_records(
