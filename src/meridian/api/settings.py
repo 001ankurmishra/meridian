@@ -1,6 +1,7 @@
 # ruff: noqa: E501
 """Bank-scoped investigator settings and synthetic policy management."""
 
+import hashlib
 import json
 from datetime import datetime, timezone
 from typing import Any, Literal
@@ -77,10 +78,12 @@ def activate(
             input_summary={
                 "previous_configuration_id": str(old["configuration_id"]),
                 "previous_version": old["version"],
+                "previous_parameters": old["parameters"],
             },
             output_summary={
                 "configuration_id": str(new["configuration_id"]),
                 "version": new["version"],
+                "parameters": new["parameters"],
             },
             occurred_at=datetime.now(timezone.utc),
         )
@@ -177,7 +180,16 @@ def upload(
         """),
             {"title": data.title, "id": identifier, "employee": context.identity_id},
         )
-        policy_audit(conn, context, identifier, True)
+        policy_audit(
+            conn,
+            context,
+            identifier,
+            True,
+            extra={
+                "version": f"v{version}",
+                "content_sha256": hashlib.sha256(data.content.encode()).hexdigest(),
+            },
+        )
         return {"document_id": identifier, "version": f"v{version}"}
 
 
@@ -192,6 +204,7 @@ def policy_audit(
     identifier: UUID,
     active: bool,
     previous: bool | None = None,
+    extra: dict[str, Any] | None = None,
 ) -> None:
     record_audit_event(
         conn,
@@ -200,7 +213,11 @@ def policy_audit(
         actor_id=str(context.identity_id),
         action="POLICY_ACTIVATION_CHANGED",
         input_summary={"previous_active": previous},
-        output_summary={"document_id": str(identifier), "active": active},
+        output_summary={
+            "document_id": str(identifier),
+            "active": active,
+            **(extra or {}),
+        },
         occurred_at=datetime.now(timezone.utc),
     )
 

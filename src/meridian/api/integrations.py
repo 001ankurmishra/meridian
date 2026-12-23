@@ -20,6 +20,7 @@ from meridian.api.imports import administrative_permission, employee, save_templ
 from meridian.audit.audit_events import record_audit_event
 from meridian.identity.authentication import bearer_scheme
 from meridian.identity.banks import BankContext, bank_mode, directory_engine
+from meridian.identity.entitlements import current_entitlements
 from meridian.identity.rate_limits import allowed
 from meridian.identity.sessions import audit_identity
 from meridian.intake.mapping import mapped_rows
@@ -310,6 +311,19 @@ def approve_template(
         raise HTTPException(422, str(exc)) from exc
     with context.engine().begin() as conn:
         lock_intake(conn)
+        previous = (
+            conn.execute(
+                text("""
+                SELECT template_id, version, headers, mapping
+                FROM intake_templates
+                WHERE name=:name AND format='json' AND kind=:kind
+                ORDER BY version DESC LIMIT 1
+            """),
+                {"name": data.name, "kind": data.kind},
+            )
+            .mappings()
+            .one_or_none()
+        )
         template_id = save_template(
             conn,
             {
@@ -320,6 +334,31 @@ def approve_template(
                 "mapping": data.mapping,
             },
             context,
+        )
+        saved_version = conn.scalar(
+            text("SELECT version FROM intake_templates WHERE template_id=:id"),
+            {"id": template_id},
+        )
+        record_audit_event(
+            conn,
+            case_id=None,
+            actor_type="human",
+            actor_id=str(context.identity_id),
+            action="INTEGRATION_TEMPLATE_APPROVED",
+            input_summary={
+                "previous_template_id": str(previous["template_id"]) if previous else None,
+                "previous_version": previous["version"] if previous else None,
+                "previous_mapping": previous["mapping"] if previous else None,
+            },
+            output_summary={
+                "template_id": str(template_id),
+                "version": saved_version,
+                "name": data.name,
+                "kind": data.kind,
+                "headers": data.headers,
+                "mapping": data.mapping,
+            },
+            occurred_at=datetime.now(timezone.utc),
         )
     return {"template_id": template_id}
 
@@ -652,6 +691,11 @@ def batch_result(
 
 @router.get("/activity")
 def activity(context: BankContext = Depends(employee)) -> Any:
+    is_admin = bool(
+        {"manage_credentials", "manage_connectors"}.intersection(
+            current_entitlements(context)
+        )
+    )
     with context.engine().connect() as conn:
         rows = [
             dict(row)
@@ -664,18 +708,24 @@ def activity(context: BankContext = Depends(employee)) -> Any:
             ).mappings()
         ]
     with directory_engine().connect() as conn:
-        rows.extend(
-            dict(row)
-            for row in conn.execute(
-                text("""
-            SELECT a.actor_id,a.action,a.occurred_at,a.identity_id
+        for row in conn.execute(
+            text("""
+            SELECT a.actor_id,a.action,a.occurred_at,a.identity_id,a.details
             FROM identity_audit_events a JOIN bank_memberships m USING(identity_id)
             WHERE m.bank_id=:bank AND a.action LIKE 'INTEGRATION_%'
             ORDER BY a.occurred_at DESC LIMIT 100
         """),
-                {"bank": context.bank_id},
-            ).mappings()
-        )
+            {"bank": context.bank_id},
+        ).mappings():
+            entry = {
+                "actor_id": row["actor_id"],
+                "action": row["action"],
+                "occurred_at": row["occurred_at"],
+                "identity_id": row["identity_id"],
+            }
+            if is_admin:
+                entry["details"] = row["details"]
+            rows.append(entry)
     return sorted(rows, key=lambda row: row["occurred_at"], reverse=True)[:100]
 
 
@@ -727,9 +777,27 @@ def test_connection(
         if connector is None:
             raise RetrievalError("Connector not configured")
         response = connector.fetch(data.capability, data.reference)
-        return {"connected": True, "records": len(response["records"])}
+        outcome: dict[str, Any] = {
+            "connected": True,
+            "records": len(response["records"]),
+        }
     except RetrievalError as exc:
-        return {"connected": False, "reason": str(exc)}
+        outcome = {"connected": False, "reason": str(exc)}
+    with context.engine().begin() as conn:
+        record_audit_event(
+            conn,
+            case_id=None,
+            actor_type="human",
+            actor_id=str(context.identity_id),
+            action="INTEGRATION_CONNECTOR_TESTED",
+            input_summary={
+                "capability": data.capability,
+                "reference_sha256": hashlib.sha256(data.reference.encode()).hexdigest(),
+            },
+            output_summary=outcome,
+            occurred_at=datetime.now(timezone.utc),
+        )
+    return outcome
 
 
 @external.get("/jobs/{job_id}")
