@@ -195,9 +195,9 @@ def test_h02_apply_function_enforces_approved_unapplied_matching_version_and_all
                         "INSERT INTO intake_correction_proposals("
                         "proposal_id, kind, external_id, internal_id, base_version, "
                         "proposed_canonical, proposed_sha256, changed_fields, source, "
-                        "channel, source_effective_at, status, proposed_by, reviewed_by, reviewed_at) "
+                        "channel, source_effective_at, status, proposed_by) "
                         "VALUES (:pid,:kind,:ext,:iid,:bv,CAST(:p AS jsonb),:sha,CAST(:ch AS jsonb),"
-                        "'h02:file','file',:eff,:st,:uid,:rev,:rat)"
+                        "'h02:file','file',:eff,'PENDING',:uid)"
                     ),
                     {
                         "pid": pid,
@@ -209,12 +209,23 @@ def test_h02_apply_function_enforces_approved_unapplied_matching_version_and_all
                         "sha": _sha(proposed),
                         "ch": json.dumps(changed),
                         "eff": source_effective_at,
-                        "st": status,
                         "uid": user_id,
-                        "rev": user_id if status in ("APPROVED", "REJECTED") else None,
-                        "rat": datetime.now(timezone.utc) if status in ("APPROVED", "REJECTED") else None,
                     },
                 )
+                if status in ("APPROVED", "REJECTED"):
+                    conn.execute(
+                        text(
+                            "UPDATE intake_correction_proposals "
+                            "SET status=:st, reviewed_by=:rev, reviewed_at=:rat "
+                            "WHERE proposal_id=:pid"
+                        ),
+                        {
+                            "pid": pid,
+                            "st": status,
+                            "rev": user_id,
+                            "rat": datetime.now(timezone.utc),
+                        },
+                    )
             return pid
 
         # 1) PENDING proposal rejected by apply_record_correction as runtime role

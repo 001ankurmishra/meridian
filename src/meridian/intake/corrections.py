@@ -562,10 +562,16 @@ def approve_and_apply_correction(
         },
         occurred_at=now,
     )
+    message = (
+        "Correction approved and applied."
+        if applied["moved_head"]
+        else "Correction recorded, not applied (older or undated effective time does not move the current head)."
+    )
     return {
         **dict(applied),
         "frozen_run_ids": frozen_ids,
         "superseded_count": superseded_count,
+        "message": message,
     }
 
 

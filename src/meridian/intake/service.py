@@ -84,27 +84,15 @@ def register_record(
         },
     )
     conn.execute(
-        text("""
-        INSERT INTO intake_record_versions(
-            kind,external_id,internal_id,version,canonical,
-            canonical_sha256,source,source_effective_at)
-        VALUES (:kind,:ref,:id,1,CAST(:canonical AS jsonb),:sha,:source,NULL)
-    """),
+        text(
+            "SELECT public.register_initial_record_version(:kind, :ref, :source, :sha)"
+        ),
         {
             "kind": kind,
             "ref": record.external_id,
-            "id": internal_id,
-            "canonical": encoded,
-            "sha": digest,
             "source": source,
+            "sha": digest,
         },
-    )
-    conn.execute(
-        text("""
-        INSERT INTO intake_record_heads(kind,external_id,internal_id,current_version)
-        VALUES (:kind,:ref,:id,1)
-    """),
-        {"kind": kind, "ref": record.external_id, "id": internal_id},
     )
 
 
