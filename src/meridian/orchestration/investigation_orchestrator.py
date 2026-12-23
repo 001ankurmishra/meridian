@@ -352,25 +352,36 @@ def orchestrate_investigation(
                     cycle_result=graph_dispatch_result.cycle_result,
                     chain_result=graph_dispatch_result.chain_result,
                 )
-                from meridian.agents.graph.subgraph import capture_graph_scope
+                if bank_context is not None:
+                    from meridian.agents.graph.errors import EntityNotFoundError
+                    from meridian.agents.graph.subgraph import capture_graph_scope
 
-                extra_rels: list[uuid.UUID] = []
-                if isinstance(graph_dispatch_result.cycle_result, CycleFound):
-                    extra_rels.extend(
-                        graph_dispatch_result.cycle_result.cycle_relationship_ids
-                    )
-                if isinstance(graph_dispatch_result.chain_result, ChainDepthComputed):
-                    extra_rels.extend(
-                        graph_dispatch_result.chain_result.chain_relationship_ids
-                    )
-                graph_scope = capture_graph_scope(
-                    read_conn,
-                    tx_result.source_account_id,
-                    max_hops=parameters.graph_hops if parameters else 3,
-                    relationship_hops=parameters.relationship_hops if parameters else 4,
-                    as_of=graph_as_of,
-                    extra_relationship_ids=tuple(extra_rels),
-                )
+                    extra_rels: list[uuid.UUID] = []
+                    if isinstance(graph_dispatch_result.cycle_result, CycleFound):
+                        extra_rels.extend(
+                            graph_dispatch_result.cycle_result.cycle_relationship_ids
+                        )
+                    if isinstance(
+                        graph_dispatch_result.chain_result, ChainDepthComputed
+                    ):
+                        extra_rels.extend(
+                            graph_dispatch_result.chain_result.chain_relationship_ids
+                        )
+                    try:
+                        graph_scope = capture_graph_scope(
+                            read_conn,
+                            tx_result.source_account_id,
+                            max_hops=parameters.graph_hops if parameters else 3,
+                            relationship_hops=(
+                                parameters.relationship_hops if parameters else 4
+                            ),
+                            as_of=graph_as_of,
+                            extra_relationship_ids=tuple(extra_rels),
+                        )
+                    except EntityNotFoundError:
+                        # run_graph_agent already validates real entities on read_conn;
+                        # leaving graph_scope None triggers the conservative stale rule.
+                        graph_scope = None
             except Exception as e:
                 if fatal_error is None:
                     fatal_error = e

@@ -52,7 +52,18 @@ type Screening = {
   matching_rule_id: string | null;
   normalization_version: string | null;
 };
-const contextSchema = z.looseObject({ snapshot_version: z.number().optional(), captured_at: str.optional(), source_manifest: json.array().optional(), alert: json, transactions: json.array(), relationships: json.array(), audit: json, checks: json.array() });
+const graphScopeSchema = z.looseObject({
+  subject_account_id: str.optional(),
+  max_hops: z.number().optional(),
+  relationship_hops: z.number().optional(),
+  scope_hops: z.number().optional(),
+  graph_as_of: str.nullable().optional(),
+  truncated: z.boolean().optional(),
+  reachable_account_ids: z.array(str).optional(),
+  pinned_transaction_ids: z.array(str).optional(),
+  unmapped_relationship_ids: z.array(str).optional(),
+});
+const contextSchema = z.looseObject({ snapshot_version: z.number().optional(), captured_at: str.optional(), graph_scope: graphScopeSchema.nullish(), source_manifest: json.array().optional(), alert: json, transactions: json.array(), relationships: json.array(), audit: json, checks: json.array() });
 export interface Report {
   report_context?: z.infer<typeof contextSchema> | null;
   narrative?: Draft | null;

@@ -58,17 +58,25 @@ export default function CorrectionsPage() {
         setError("Enter a rejection reason.");
         return;
       }
-      await request(
+      const res = await request(
         `corrections/${proposalId}/${action}`,
-        z.record(z.string(), z.unknown()),
+        z.looseObject({
+          moved_head: z.boolean().optional(),
+          message: z.string().optional(),
+        }),
         "POST",
         action === "reject" ? { reason } : { reason: reason || null },
       );
-      setMessage(
-        action === "approve"
-          ? "Correction approved and recorded."
-          : "Correction rejected.",
-      );
+      if (action === "approve") {
+        setMessage(
+          res.message ??
+            (res.moved_head === false
+              ? "Correction recorded, not applied (older or undated effective time does not move the current head)."
+              : "Correction approved and applied."),
+        );
+      } else {
+        setMessage("Correction rejected.");
+      }
       await refresh();
     } catch (e) {
       setError((e as Error).message);
@@ -112,7 +120,7 @@ export default function CorrectionsPage() {
               ? ` · Effective: ${p.source_effective_at}`
               : ""}
             {p.applied_version !== null
-              ? ` · Applied v${p.applied_version} (${p.moved_head ? "head moved" : "historical only; head unchanged"})`
+              ? ` · Applied v${p.applied_version} (${p.moved_head ? "head moved" : "recorded, not applied; head unchanged"})`
               : ""}
           </p>
           {p.reason && <p>Proposal reason: {p.reason}</p>}
