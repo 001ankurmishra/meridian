@@ -125,6 +125,28 @@ def main():
     finally:
         for token_id in tokens:
             revoke_token(engine, token_id)
+        with engine.begin() as conn:
+            db_name = conn.scalar(text("SELECT current_database()"))
+            marker = conn.scalar(
+                text("SELECT current_setting('meridian.disposable_test_db', true)")
+            )
+            if db_name != "meridian_test" or marker != "on":
+                raise RuntimeError("Refusing cleanup outside disposable meridian_test")
+            tables = list(
+                conn.scalars(
+                    text(
+                        "SELECT tablename FROM pg_tables "
+                        "WHERE schemaname = 'public' "
+                        "AND tablename <> 'alembic_version' "
+                        "ORDER BY tablename"
+                    )
+                )
+            )
+            if tables:
+                quote = engine.dialect.identifier_preparer.quote_identifier
+                conn.exec_driver_sql(
+                    "TRUNCATE TABLE " + ", ".join(quote(t) for t in tables) + " CASCADE"
+                )
         engine.dispose()
 
 
