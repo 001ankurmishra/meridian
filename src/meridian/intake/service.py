@@ -362,7 +362,11 @@ def process_rows(
                     continue
                 if verdict in ("superseded_conflict", "unsupported_conflict"):
                     errors.append(
-                        {"row": index, "field": "record", "message": str(info["reason"])}
+                        {
+                            "row": index,
+                            "field": "record",
+                            "message": str(info["reason"]),
+                        }
                     )
                     continue
             with conn.begin_nested():

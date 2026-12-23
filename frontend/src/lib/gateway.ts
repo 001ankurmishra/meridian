@@ -64,6 +64,13 @@ export function target(parts: string[], method: string) {
     if (parts.length === 5 && uuid.safeParse(id).success && operation === "credentials" && uuid.safeParse(run).success && ["rotate", "revoke"].includes(last) && method === "POST") return "/" + parts.join("/");
     return null;
   }
+  if (root === "corrections") {
+    if (parts.length === 1 && method === "GET") return "/corrections";
+    if (parts.length === 2 && ["propose", "history"].includes(id) && method === "POST") return "/" + parts.join("/");
+    if (parts.length === 2 && uuid.safeParse(id).success && method === "GET") return "/" + parts.join("/");
+    if (parts.length === 3 && uuid.safeParse(id).success && ["approve", "reject"].includes(operation) && method === "POST") return "/" + parts.join("/");
+    return null;
+  }
   if (root === "imports") {
     if (parts.length === 2 && ((id === "upload" && method === "POST") ||
         (id === "templates" && method === "GET"))) return "/" + parts.join("/");
@@ -257,7 +264,7 @@ export async function gateway(req: NextRequest, parts: string[]) {
         : path.endsWith("/decision")
           ? decision
           : null;
-  if ((path.startsWith("/imports/") || path.startsWith("/integrations/") || path.startsWith("/settings")) && req.method === "POST") {
+  if ((path.startsWith("/imports/") || path.startsWith("/integrations/") || path.startsWith("/corrections") || path.startsWith("/settings")) && req.method === "POST") {
     const limit = path === "/imports/upload" ? 7 * 1024 * 1024 : path === "/settings/policies" ? 512 * 1024 : 64 * 1024;
     const raw = await readBoundedBody(limit);
     if (raw instanceof NextResponse) return raw;
@@ -303,7 +310,7 @@ export async function gateway(req: NextRequest, parts: string[]) {
       return reply(
         response.status,
         { already, ambiguous: detail === "Ambiguous investigation history.",
-          ...((path.startsWith("/imports") || path.startsWith("/integrations") || path.startsWith("/settings")) && typeof data?.detail === "string" ? { detail: data.detail } : {}) },
+          ...((path.startsWith("/imports") || path.startsWith("/integrations") || path.startsWith("/corrections") || path.startsWith("/settings")) && typeof data?.detail === "string" ? { detail: data.detail } : {}) },
         id,
       );
     }

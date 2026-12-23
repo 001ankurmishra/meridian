@@ -78,6 +78,7 @@ class Retrieval:
         self.owner = authorized_by
         self.attempted: set[tuple[str, str]] = set()
         self.events: list[dict[str, Any]] = []
+        self.limitations: list[str] = []
         try:
             self.connector = load_connector(context)
         except OperationalError:
@@ -173,30 +174,80 @@ class Retrieval:
                                 "accounts"
                             )
             if rows:
-                result = ingest_records(
-                    self.context,
-                    kind,
-                    rows,
-                    f"connector:{capability}",
-                    authorized_by=self.owner,
-                    raw_rows=raw,
-                    template_id=endpoint.template_id,
-                    channel="connector",
+                from meridian.intake.corrections import (
+                    classify_incoming_record,
+                    propose_correction,
                 )
-                if result["errors"]:
-                    event.update(
-                        status="failed",
-                        reason="Bank records failed canonical validation or conflict",
-                        errors=result["errors"],
-                        batch_id=result.get("batch_id"),
+                from meridian.intake.service import lock_intake
+
+                clean_rows: list[dict[str, Any]] = []
+                clean_raw: list[dict[str, Any]] = []
+                pending_proposals: list[dict[str, Any]] = []
+                with self.context.engine().begin() as conn:
+                    lock_intake(conn)
+                    for row_data, raw_data in zip(rows, raw, strict=True):
+                        rec = SCHEMAS[kind].model_validate(row_data)
+                        verdict, info = classify_incoming_record(conn, kind, rec)
+                        if verdict == "correctable":
+                            prop = propose_correction(
+                                conn,
+                                kind=kind,
+                                record=rec,
+                                source=f"connector:{capability}",
+                                channel="connector",
+                                proposed_by=self.owner,
+                                reason=(
+                                    f"Changed {kind} received from bank connector "
+                                    f"({capability})"
+                                ),
+                            )
+                            pending_proposals.append(prop)
+                            self.limitations.append(
+                                f"Connector received changed {kind} record "
+                                f"{rec.external_id}; pending correction proposal "
+                                f"{prop['proposal_id']} awaits approval "
+                                "(not auto-applied)"
+                            )
+                        elif verdict in (
+                            "superseded_conflict",
+                            "unsupported_conflict",
+                        ):
+                            self.limitations.append(
+                                f"Connector received conflicting {kind} record "
+                                f"{rec.external_id}: {info['reason']}"
+                            )
+                        else:
+                            clean_rows.append(row_data)
+                            clean_raw.append(raw_data)
+                if clean_rows:
+                    result = ingest_records(
+                        self.context,
+                        kind,
+                        clean_rows,
+                        f"connector:{capability}",
+                        authorized_by=self.owner,
+                        raw_rows=clean_raw,
+                        template_id=endpoint.template_id,
+                        channel="connector",
                     )
-                    return None
-                event.update(
-                    batch_id=result["batch_id"],
-                    retrieved=len(rows),
-                    created=result["created"],
-                    duplicates=result["duplicates"],
-                )
+                    if result["errors"]:
+                        event.update(
+                            status="failed",
+                            reason="Bank records failed canonical validation or conflict",
+                            errors=result["errors"],
+                            batch_id=result.get("batch_id"),
+                        )
+                        return None
+                    event.update(
+                        batch_id=result["batch_id"],
+                        retrieved=len(rows),
+                        created=result["created"],
+                        duplicates=result["duplicates"],
+                    )
+                if pending_proposals:
+                    event["pending_proposals"] = [
+                        p["proposal_id"] for p in pending_proposals
+                    ]
             event.update(status="retrieved" if rows else "empty", retrieved=len(rows))
             if response.get("partial"):
                 event["partial"] = True
@@ -362,7 +413,7 @@ def retrieve_for_case(
             ),
             "subject": subject,
             "history": None,
-            "limitations": limitations,
+            "limitations": limitations + retrieval.limitations,
             "customer": customer_snapshot,
             "connector_enabled": bool(
                 retrieval.connector and retrieval.connector.config.enabled
@@ -453,6 +504,8 @@ def retrieve_for_case(
             "Destination account unavailable; beneficiary and graph checks may be "
             "limited"
         )
+    if retrieval.limitations:
+        limitations.extend(retrieval.limitations)
     return {
         "events": retrieval.events,
         "observed_at": datetime.now(timezone.utc),

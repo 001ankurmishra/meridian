@@ -42,6 +42,7 @@ const nav = [
   ["Review decision", "decision", Scale],
   ["Integrations", "integrations", ShieldCheck],
   ["Data imports", "imports", FilePlus2],
+  ["Corrections", "corrections", History],
   ["Investigation settings", "settings", Settings],
   ["Notifications", "notifications", Bell],
 ] as const;

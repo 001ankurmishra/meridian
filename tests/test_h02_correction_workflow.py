@@ -8,7 +8,6 @@ import dataclasses
 import json
 import uuid
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -219,7 +218,10 @@ def _strip_stale(report: Any) -> dict[str, Any]:
 def test_h02_snapshot_v4_pins_full_history_and_gate_blocks_pinned_and_window_moves(
     app_role_engine: Engine, superuser_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from meridian.intake.corrections import approve_and_apply_correction, propose_correction
+    from meridian.intake.corrections import (
+        approve_and_apply_correction,
+        propose_correction,
+    )
     from meridian.intake.schemas import Customer, Transaction
 
     actor = _seed_user(superuser_engine)
@@ -410,7 +412,10 @@ def test_h02_freeze_keeps_legacy_v2_and_v3_reports_identical_except_stale_notice
     superuser_engine: Engine,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from meridian.intake.corrections import approve_and_apply_correction, propose_correction
+    from meridian.intake.corrections import (
+        approve_and_apply_correction,
+        propose_correction,
+    )
     from meridian.intake.schemas import Customer
 
     actor = _seed_user(superuser_engine)

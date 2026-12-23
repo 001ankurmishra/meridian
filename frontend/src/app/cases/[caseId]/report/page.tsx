@@ -146,6 +146,7 @@ export default function ReportPage() {
           </div>
           {r.evidence_integrity_issue && <Alert tone="warning">{r.evidence_integrity_issue.warning} Original status: {r.evidence_integrity_issue.original_status}</Alert>}
           {r.subject_integrity_issue && <Alert tone="warning">{r.subject_integrity_issue.warning} Original status: {r.subject_integrity_issue.original_status}</Alert>}
+          {r.stale_source_notice?.stale && <Alert tone="warning">{r.stale_source_notice.warning}</Alert>}
           {r.coverage?.supplementary_warnings?.map((warning) => (
             <Alert key={warning} tone="warning">{warning}</Alert>
           ))}

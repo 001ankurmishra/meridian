@@ -31,6 +31,15 @@ const record = z.object({
 const result = z.object({
   created: z.number(), duplicates: z.number(), records: z.array(record),
   errors: z.array(z.object({ row: z.number(), field: z.string(), message: z.string() })),
+  corrections: z.array(z.object({
+    row: z.number(), external_id: z.string(), base_version: z.number(),
+    changed_fields: z.array(z.string()),
+    before: z.record(z.string(), z.unknown()), after: z.record(z.string(), z.unknown()),
+  })).optional(),
+  correction_proposals: z.array(z.object({
+    proposal_id: z.uuid(), external_id: z.string(), base_version: z.number(),
+    changed_fields: z.array(z.string()), status: z.string(),
+  })).optional(),
   batch_id: z.uuid().optional(), template_id: z.uuid().optional(), receipt: z.uuid().optional(),
 });
 const abandoned = z.object({
@@ -58,6 +67,16 @@ function Results({ data, imported = false }: { data: Result; imported?: boolean 
       <thead><tr><th>Row</th><th>Field</th><th>Error</th></tr></thead>
       <tbody>{data.errors.map((e, i) => <tr key={i}><td>{e.row}</td><td>{e.field}</td><td>{e.message}</td></tr>)}</tbody>
     </table></div>}
+    {data.corrections && data.corrections.length > 0 && <div className="stack">
+      <p><strong>{data.corrections.length}</strong> correction(s) detected (require approval before applying)</p>
+      <div className="table-scroll"><table>
+        <thead><tr><th>Row</th><th>External ID</th><th>Base v</th><th>Changed fields</th></tr></thead>
+        <tbody>{data.corrections.map((c, i) => <tr key={i}><td>{c.row}</td><td>{c.external_id}</td><td>v{c.base_version}</td><td>{c.changed_fields.join(", ")}</td></tr>)}</tbody>
+      </table></div>
+    </div>}
+    {data.correction_proposals && data.correction_proposals.length > 0 && <div className="notice">
+      {data.correction_proposals.length} pending correction proposal(s) submitted (not auto-applied). <Link href="/corrections">Review pending corrections</Link>
+    </div>}
     {data.records.length > 0 && <div className="table-scroll import-records"><table>
       <thead><tr><th>Row</th><th>External ID</th><th>Result</th><th>Missing information</th>{imported && <th>Investigation</th>}</tr></thead>
       <tbody>{data.records.map(r => <tr key={r.row}>
