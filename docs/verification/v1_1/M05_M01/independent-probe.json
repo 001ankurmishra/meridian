@@ -1,0 +1,100 @@
+{
+  "alder": {
+    "historyDays": 90,
+    "velocityHours": 12,
+    "policyCount": 11,
+    "connector": "connection successful",
+    "badCsv": 422,
+    "foreignOrigin": 403,
+    "incoming": {
+      "caseId": "817af974-082e-45e1-8af8-5d15662c1bc0",
+      "reference": "REVIEW-INCOMING-520aae18-4c8f-4d39-a555-0adeedd3e6e4",
+      "customer": "Alder Synthetic Supplier",
+      "status": "INCOMPLETE_INSUFFICIENT_EVIDENCE",
+      "coverage": null,
+      "subjectDirection": "incoming",
+      "checkOutcomes": {
+        "graph analysis": "insufficient or unavailable",
+        "beneficiary age": "insufficient or unavailable",
+        "amount deviation": "insufficient or unavailable",
+        "policy retrieval": "performed",
+        "watchlist screening": "insufficient or unavailable",
+        "transaction velocity": "insufficient or unavailable"
+      },
+      "originalCase": "d89811c2-e871-4713-838c-e7d26a4b2381",
+      "originalStatus": "COMPLETE",
+      "quarantinedStatus": "INCOMPLETE_INSUFFICIENT_EVIDENCE",
+      "priorDecision": 422,
+      "findings": [
+        {
+          "observed_fact": "Policy reference: retrieval for alert type 'large_transaction' returned 1 passage(s): Alder Harbor large transfer review (version 1, chunk 0, synthetic).",
+          "derived_signal": "Passages were ranked by combined lexical and vector retrieval; fusion scores range from 0.0328 to 0.0328.",
+          "evidence_ids": [
+            "ab658026-b1eb-49dd-bc52-630d49465e3f"
+          ]
+        }
+      ],
+      "transactionRefs": [
+        {
+          "transaction_id": "14444957-5d31-59b4-8f6d-82c3e3cd0fb4",
+          "amount": "18000.00",
+          "currency": "USD",
+          "source_account_id": "d1d856ae-4b27-50c3-b885-9d60ea8db0a7",
+          "destination_account_id": "10ed1148-cfb4-5ea5-95b9-d0f3d65368f5"
+        }
+      ],
+      "unresolvedFindingReferences": [],
+      "narrative": "ABSTAIN"
+    },
+    "signedOutReport": 401
+  },
+  "birch": {
+    "historyDays": 180,
+    "velocityHours": 48,
+    "policyCount": 11,
+    "connector": "connection successful",
+    "badCsv": 422,
+    "foreignOrigin": 403,
+    "incoming": {
+      "caseId": "5a4d0a5f-9d86-422e-80a7-15c87faccbe1",
+      "reference": "REVIEW-INCOMING-3977b02a-d693-481d-a1ec-325e491c6384",
+      "customer": "Birch Synthetic Contractor",
+      "status": "INCOMPLETE_INSUFFICIENT_EVIDENCE",
+      "coverage": null,
+      "subjectDirection": "incoming",
+      "checkOutcomes": {
+        "graph analysis": "insufficient or unavailable",
+        "beneficiary age": "insufficient or unavailable",
+        "amount deviation": "insufficient or unavailable",
+        "policy retrieval": "performed",
+        "watchlist screening": "insufficient or unavailable",
+        "transaction velocity": "insufficient or unavailable"
+      },
+      "originalCase": "55fe1cfe-36aa-4716-8b11-9d0c8ec4aab7",
+      "originalStatus": "COMPLETE",
+      "quarantinedStatus": "INCOMPLETE_INSUFFICIENT_EVIDENCE",
+      "priorDecision": 422,
+      "findings": [
+        {
+          "observed_fact": "Policy reference: retrieval for alert type 'large_transaction' returned 1 passage(s): Birch Valley large transfer review (version 1, chunk 0, synthetic).",
+          "derived_signal": "Passages were ranked by combined lexical and vector retrieval; fusion scores range from 0.0328 to 0.0328.",
+          "evidence_ids": [
+            "c68c3593-cce8-415b-af23-0f4f40710303"
+          ]
+        }
+      ],
+      "transactionRefs": [
+        {
+          "transaction_id": "f85f85f9-af00-5c1a-ab2d-f4353fb3d789",
+          "amount": "67000.00",
+          "currency": "EUR",
+          "source_account_id": "7811c688-4778-5670-ab7a-01dbf1ca04ca",
+          "destination_account_id": "a58f2b90-0ef0-5e04-8aff-d6699bcdb7d3"
+        }
+      ],
+      "unresolvedFindingReferences": [],
+      "narrative": "ABSTAIN"
+    },
+    "signedOutReport": 401
+  }
+}
