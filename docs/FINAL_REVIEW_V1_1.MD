@@ -9,7 +9,7 @@ Meridian V1.1 remediated the critical recipient-misattribution defect (`C01`), h
 Final finding counts across the 18 findings from [FINAL_REVIEW.MD](FINAL_REVIEW.MD):
 
 - **`VERIFIED` (13):** `C01`, `H01`, `H03`, `H04`, `H05`, `H06`, `M01`, `M02`, `M03`, `M04`, `M05`, `M07`, `L01`.
-- **`IN_PROGRESS` (5):** `H02` (source namespaces / authority precedence and unsupported correction types unbuilt), `H07` / `H08` / `H09` (code scope verified; institutional/external controls pending), `M06` (GitHub Actions CI cannot be verified without a push; no release `git tag`).
+- **`IN_PROGRESS` (5):** `H02` (source namespaces / authority precedence and unsupported correction types unbuilt), `H07` / `H08` / `H09` (code scope verified; institutional/external controls pending), `M06` (CI run `51561323980` passed 5/5 at `0e6c2cb`; no tag, Trivy report-only and `app` image only, two-bank browser specs not in CI, no image signing).
 
 ## 2. Architecture (current at `b709c1202222`)
 
@@ -41,7 +41,7 @@ See [V1_1_REMEDIATION.md](V1_1_REMEDIATION.md) for commit-by-commit details and 
 | M03 | Medium | VERIFIED | `tests/test_m03_worker_ops.py`; migration `b709c1202222`; `scripts/demo-rebuild.sh` | External alerting/paging/metrics unbuilt; PID-1 `SIGKILL` from inside container ignored by Linux |
 | M04 | Medium | VERIFIED | `tests/test_m04_hosted_projection.py` | Amount-deviation internal-transfer caveat lives in `interpretation` (omitted by `project()`) |
 | M05 | Medium | VERIFIED | `tests/test_m05_connector_reliability.py` | No circuit breaker or egress telemetry |
-| M06 | Medium | IN_PROGRESS | `pyproject.toml`, `docker-compose.release.yml`, `scripts/verify-all.sh`, `.github/workflows/ci.yml` | GitHub Actions CI unproven without a push; no `git tag`; local SBOM CLIs not installed |
+| M06 | Medium | IN_PROGRESS | `pyproject.toml`, `docker-compose.release.yml`, `scripts/verify-all.sh`, `.github/workflows/ci.yml`, GitHub Actions run `51561323980` (`0e6c2cb`, 5/5 passed) | No release `git tag`; Trivy report-only (`exit-code: "0"`) and `app` image only; two-bank browser specs not in CI; no image signing |
 | M07 | Medium | VERIFIED | `tests/test_m07_history_and_ops.py`, `frontend/tests/m07.test.tsx`, `frontend/e2e/` (final `scripts/verify-all.sh` passed with 0 skipped two-bank specs) | No WCAG conformance audit or task-based usability study |
 | L01 | Low | VERIFIED | Aligned `DATABASE_SCHEMA.md`, `STATE.md`, `SECURITY.md`, `TWO_BANK_DEMO.md`, `ARCHITECTURE.md`, `TESTING.md`, `RESULT.MD`, `FINAL_REVIEW_V1_1.MD` | Historical T01–T13 sections retained verbatim as dated records |
 
@@ -97,6 +97,8 @@ Full `MERIDIAN_VERIFY_TAG=pre-push bash scripts/verify-all.sh` (2026-12-24, `5m1
 | `git diff --check` | Clean |
 
 Earlier Slice 6 audits (no dependency changes in Slice 7): `.venv/bin/pip-audit` `No known vulnerabilities found` (`pypdf 7.4.2`); `cd frontend && npm audit` `found 0 vulnerabilities`.
+
+GitHub Actions CI run `51561323980` (2026-12-24, PR #53, commit `0e6c2cb`): **all 5/5 jobs passed** (`test` `5m39s`, `frontend` `1m00s`, `secret-scan` `13s`, `verify-docker-init` `20s`, `two-bank` `6m46s`) with 4 artifacts uploaded (`python-sbom` `68442` bytes, `frontend-sbom` `4615` bytes, `gitleaks-results.sarif` `7107` bytes, `release-manifest` `326` bytes). `M06` remains `IN_PROGRESS`: no release `git tag`, Trivy is report-only (`exit-code: "0"`) and scans `app` only, two-bank browser specs do not run in CI, and there is no image signing. Artifact download returned `HTTP 401` unauthenticated, so `release-manifest` contents were not inspected locally.
 
 ## 8. 26 final scenarios matrix
 
