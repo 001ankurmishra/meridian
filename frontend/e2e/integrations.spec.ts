@@ -35,8 +35,10 @@ test("Employee credential, mapped connector, partial coverage and cross-bank rep
     expect(templateResponse.ok()).toBe(true);
     const templates = await templateResponse.json();
     const config = { base_url: "http://127.0.0.1:8911", auth: "bearer", enabled: true, endpoints: Object.fromEntries(["customer", "account", "transaction", "history"].map((capability) => [capability, { path: `/${capability}`, reference_parameter: "number", records_field: "payments", template_id: templates.find((entry: { name: string; kind: string }) => entry.name === `Synthetic bank-a ${capability === "history" ? "transaction" : capability} API`).template_id }])) };
+    await page.getByText("Advanced: edit raw connector JSON").click();
     await page.getByLabel("Connector configuration JSON").fill(JSON.stringify(config, null, 2));
     await page.getByLabel("Bank API bearer credential").fill(process.env.MERIDIAN_TEST_A_TOKEN!);
+    await page.getByLabel("Confirm saving connector configuration for this bank").check();
     await page.getByRole("button", { name: "Save connector" }).click();
     await expect(page.getByText("Connector saved", { exact: true })).toBeVisible();
     await expect(page.getByLabel("Bank API bearer credential")).toHaveValue("");
@@ -62,6 +64,7 @@ test("Employee credential, mapped connector, partial coverage and cross-bank rep
     const creds = await (await page.request.get("/api/integrations/credentials")).json();
     const active = creds.find((entry: { credential_id: string }) => entry.credential_id === credentialId);
     await page.getByText(active.credential_id, { exact: true }).locator("../..").getByRole("button", { name: "Revoke", exact: true }).click();
+    await page.getByRole("button", { name: "Confirm revoke", exact: true }).click();
     await expect(page.getByText("Credential revoked", { exact: true })).toBeVisible();
     expect((await machine.get(`/v1/alerts/${ref}`)).status()).toBe(401);
     await page.getByRole("button", { name: "Sign out" }).click();

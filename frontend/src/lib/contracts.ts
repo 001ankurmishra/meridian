@@ -11,7 +11,7 @@ export const seed = {
 };
 export const creation = z.object({ case_id: id, alert_id: id, job_id: id.nullish() });
 export const investigation = z.object({ status: str, job_id: id.nullish() });
-export const jobSchema = z.object({job_id: id, case_id: id, status: str, stage: str, attempt_count: z.number(), configuration_id: id, failure_code: str.nullable(), run_id: id.nullable(), created_at: date, started_at: date.nullable(), completed_at: date.nullable(), evidence_completeness_status: str.nullish(), coverage_complete: z.boolean().nullish(), coverage_status: str.nullish()});
+export const jobSchema = z.object({job_id: id, case_id: id, status: str, stage: str, attempt_count: z.number(), configuration_id: id, failure_code: str.nullable(), run_id: id.nullable(), created_at: date, started_at: date.nullable(), completed_at: date.nullable(), evidence_completeness_status: str.nullish(), coverage_complete: z.boolean().nullish(), coverage_status: str.nullish(), customer_name: str.nullish(), external_alert_ref: str.nullish(), alert_type: str.nullish(), raised_at: str.nullish(), run_number: z.number().nullish(), run_count: z.number().nullish()});
 export type Job = z.infer<typeof jobSchema>;
 export const decision = z.object({
   case_id: id,

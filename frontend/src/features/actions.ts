@@ -37,14 +37,39 @@ const seedSchema = z.object({
 });
 export const bankSeed = (bank?: string) =>
   bank ? request("cases/demo-seed", seedSchema) : Promise.resolve(seed);
-export const history = (offset: number) =>
+export type HistoryFilter = {
+  query?: string;
+  status?: string;
+  evidence_status?: string;
+  alert_type?: string;
+  sort?: "newest" | "oldest" | "customer";
+};
+export const history = (offset: number, filter: HistoryFilter = {}) =>
   request("cases/history", z.object({
     matches: z.array(z.object({
-      customer_id: z.uuid().nullable(), customer_name: z.string(),
-      case_id: z.uuid(), case_status: z.string(),
+      customer_id: z.uuid().nullable(),
+      customer_name: z.string(),
+      case_id: z.uuid(),
+      case_status: z.string(),
+      external_alert_ref: z.string().nullish(),
+      alert_type: z.string().nullish(),
+      raised_at: z.string().nullish(),
+      case_created_at: z.string().nullish(),
+      current_run_id: z.uuid().nullish(),
+      run_count: z.number().optional(),
+      evidence_completeness_status: z.string().nullish(),
+      coverage_complete: z.boolean().nullish(),
+      coverage_status: z.string().nullish(),
     })),
     next_offset: z.number().nullable(),
-  }), "POST", { offset });
+  }), "POST", {
+    offset,
+    query: filter.query?.trim() ?? "",
+    status: filter.status || null,
+    evidence_status: filter.evidence_status || null,
+    alert_type: filter.alert_type || null,
+    sort: filter.sort ?? "newest",
+  });
 
 export const retryNarrative = (id: string, run: string) => request(
   path(id) + "reports/" + run + "/retry-narrative",

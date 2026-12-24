@@ -95,12 +95,14 @@ test("Bank settings, queued investigation, refresh, report lineage and notificat
     });
     await page.getByRole("link", { name: "Open report" }).click();
     await page.getByRole("button", { name: "Fetch Report" }).click();
+    await page.getByText("Technical identifiers & configuration").click();
     await expect(
       page.getByText(`Configuration version ${active.version}`, {
         exact: false,
       }),
     ).toBeVisible();
     await expect(page.getByText(/Requested history:/)).toBeVisible();
+    await page.getByText("Report history and reruns").click();
     await page.getByRole("button", { name: "Load report versions" }).click();
     const version = page.getByRole("button", {
       name: new RegExp(`Configuration ${active.version}$`),

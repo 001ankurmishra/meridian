@@ -1,6 +1,7 @@
 import re
 import uuid
-from typing import Any, Dict, List, Optional
+from datetime import datetime
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -88,6 +89,15 @@ class CaseMatch(BaseModel):
     customer_name: str
     case_id: uuid.UUID
     case_status: str
+    external_alert_ref: str | None = None
+    alert_type: str | None = None
+    raised_at: datetime | None = None
+    case_created_at: datetime | None = None
+    current_run_id: uuid.UUID | None = None
+    run_count: int = 0
+    evidence_completeness_status: str | None = None
+    coverage_complete: bool | None = None
+    coverage_status: str | None = None
 
 
 class CaseSearchResponse(BaseModel):
@@ -366,8 +376,13 @@ def get_audit_trail(
 
 
 class HistoryRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     offset: int = Field(default=0, ge=0, le=2147483647, strict=True)
+    query: str = Field(default="", max_length=200)
+    status: str | None = Field(default=None, max_length=64)
+    evidence_status: str | None = Field(default=None, max_length=64)
+    alert_type: str | None = Field(default=None, max_length=100)
+    sort: Literal["newest", "oldest", "customer"] = "newest"
 
 
 @router.post("/history", response_model=CaseSearchResponse)
@@ -376,26 +391,122 @@ def case_history(
     current_user: TokenInfo = Depends(get_current_user),
     engine: Engine = Depends(get_engine),
 ) -> CaseSearchResponse:
+    from meridian.orchestration.investigation_orchestrator import derive_coverage_status
+
     enforce_route_role(current_user, VIEW_REPORT_ROLES)
+    filters: list[str] = ["cs.deleted_at IS NULL"]
+    params: dict[str, Any] = {"offset": request.offset}
+    if request.query:
+        escaped = (
+            request.query.replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        filters.append(
+            "(COALESCE(c.full_name, '') ILIKE :q ESCAPE '\\' "
+            "OR COALESCE(ir.external_id, a.alert_reasons->>'external_ref', '') "
+            "ILIKE :q ESCAPE '\\' "
+            "OR CAST(cs.case_id AS text) ILIKE :q ESCAPE '\\')"
+        )
+        params["q"] = f"%{escaped}%"
+    if request.status:
+        filters.append("cs.status = :case_status")
+        params["case_status"] = request.status
+    if request.evidence_status:
+        if request.evidence_status == "NOT_RUN":
+            filters.append("lr.status IS NULL")
+        else:
+            filters.append("lr.status = :evidence_status")
+            params["evidence_status"] = request.evidence_status
+    if request.alert_type:
+        filters.append("a.alert_type = :alert_type")
+        params["alert_type"] = request.alert_type
+
+    order_sql = {
+        "newest": "cs.created_at DESC NULLS LAST, cs.case_id",
+        "oldest": "cs.created_at ASC NULLS LAST, cs.case_id",
+        "customer": (
+            "LOWER(COALESCE(c.full_name, 'zzzz')) ASC, "
+            "cs.created_at DESC NULLS LAST, cs.case_id"
+        ),
+    }[request.sort]
+    where_sql = " AND ".join(filters)
+
     with engine.connect() as conn:
         rows = (
             conn.execute(
                 text(
-                    "SELECT c.customer_id, COALESCE(c.full_name, 'Customer "
-                    "information unavailable') AS customer_name,"
-                    "cs.case_id, cs.status AS case_status FROM cases cs "
-                    "JOIN alerts a ON cs.alert_id=a.alert_id "
-                    "LEFT JOIN customers c ON a.customer_id=c.customer_id "
-                    "ORDER BY cs.created_at DESC NULLS LAST, cs.case_id "
-                    "LIMIT 26 OFFSET :offset"
+                    f"""
+                    WITH latest_run AS (
+                        SELECT DISTINCT ON (case_id)
+                            case_id, investigation_run_id, status
+                        FROM investigation_runs
+                        ORDER BY case_id,
+                                 started_at DESC NULLS LAST,
+                                 investigation_run_id DESC
+                    ),
+                    run_counts AS (
+                        SELECT case_id, count(*)::int AS run_count
+                        FROM investigation_runs
+                        GROUP BY case_id
+                    )
+                    SELECT
+                        c.customer_id,
+                        COALESCE(
+                            c.full_name, 'Customer information unavailable'
+                        ) AS customer_name,
+                        cs.case_id,
+                        cs.status AS case_status,
+                        cs.created_at AS case_created_at,
+                        COALESCE(
+                            ir.external_id, a.alert_reasons->>'external_ref'
+                        ) AS external_alert_ref,
+                        a.alert_type,
+                        a.raised_at,
+                        lr.investigation_run_id AS current_run_id,
+                        COALESCE(rc.run_count, 0) AS run_count,
+                        lr.status AS evidence_completeness_status,
+                        cov.coverage AS run_coverage
+                    FROM cases cs
+                    JOIN alerts a ON cs.alert_id = a.alert_id
+                    LEFT JOIN customers c ON a.customer_id = c.customer_id
+                    LEFT JOIN intake_records ir
+                      ON ir.kind = 'alert' AND ir.internal_id = a.alert_id
+                    LEFT JOIN latest_run lr ON lr.case_id = cs.case_id
+                    LEFT JOIN run_counts rc ON rc.case_id = cs.case_id
+                    LEFT JOIN investigation_coverage cov
+                      ON cov.investigation_run_id = lr.investigation_run_id
+                    WHERE {where_sql}
+                    ORDER BY {order_sql}
+                    LIMIT 26 OFFSET :offset
+                    """
                 ),
-                {"offset": request.offset},
+                params,
             )
             .mappings()
             .all()
         )
+    matches: list[CaseMatch] = []
+    for row in rows[:25]:
+        data = dict(row)
+        cov = data.pop("run_coverage", None)
+        history_cov = cov.get("history") if isinstance(cov, dict) else None
+        cov_complete = (
+            history_cov.get("complete")
+            if isinstance(history_cov, dict)
+            and isinstance(history_cov.get("complete"), bool)
+            else None
+        )
+        cov_status = (
+            str(cov["coverage_status"])
+            if isinstance(cov, dict) and cov.get("coverage_status")
+            else (derive_coverage_status(cov) if isinstance(cov, dict) else None)
+        )
+        data["coverage_complete"] = cov_complete
+        data["coverage_status"] = cov_status
+        matches.append(CaseMatch.model_validate(data))
     return CaseSearchResponse(
-        matches=[CaseMatch.model_validate(row) for row in rows[:25]],
+        matches=matches,
         next_offset=request.offset + 25 if len(rows) > 25 else None,
     )
 

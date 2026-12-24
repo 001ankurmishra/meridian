@@ -24,14 +24,12 @@ export function Findings({ data }: { data: Report }) {
             <dd>{f.derived_signal ?? "Not determined"}</dd>
             <dt>Interpretation</dt>
             <dd>{f.interpretation ?? "Not determined"}</dd>
-            <dt>Evidence IDs</dt>
-            <dd>
-              <code>{f.evidence_ids.join(", ") || "None"}</code>
-            </dd>
           </dl>
           <details>
-            <summary>Technical details</summary>
+            <summary>Technical details ({f.evidence_ids.length} evidence reference(s))</summary>
             <code>Finding ID · {f.finding_id}</code>
+            <br />
+            <code>Evidence IDs · {f.evidence_ids.join(", ") || "None"}</code>
           </details>
         </article>
       ))}
@@ -90,20 +88,23 @@ export function EvidencePanel({ data }: { data: Report }) {
       <section className="card stack">
         <h2>Evidence</h2>
         {data.evidence.length ? (
-          <DataTable
-            headers={[
-              "Evidence ID",
-              "Evidence type",
-              "Reference table",
-              "Reference ID",
-            ]}
-            rows={data.evidence.map((e) => [
-              <code key="e">{e.evidence_id}</code>,
-              e.evidence_type,
-              e.reference_table,
-              <code key="r">{e.reference_id}</code>,
-            ])}
-          />
+          <details>
+            <summary>Technical evidence table ({data.evidence.length} items with IDs)</summary>
+            <DataTable
+              headers={[
+                "Evidence ID",
+                "Evidence type",
+                "Reference table",
+                "Reference ID",
+              ]}
+              rows={data.evidence.map((e) => [
+                <code key="e">{e.evidence_id}</code>,
+                e.evidence_type,
+                e.reference_table,
+                <code key="r">{e.reference_id}</code>,
+              ])}
+            />
+          </details>
         ) : (
           <Empty>No evidence references recorded.</Empty>
         )}
@@ -111,9 +112,12 @@ export function EvidencePanel({ data }: { data: Report }) {
       <section className="card stack">
         <h2>Policy references</h2>
         {data.applicable_policies.length ? (
-          data.applicable_policies.map((p) => (
-            <code key={p.evidence_id}>{p.reference_id}</code>
-          ))
+          <details>
+            <summary>Technical policy reference IDs ({data.applicable_policies.length})</summary>
+            {data.applicable_policies.map((p) => (
+              <div key={p.evidence_id}><code>{p.reference_id}</code></div>
+            ))}
+          </details>
         ) : (
           <Empty>No policy references recorded.</Empty>
         )}

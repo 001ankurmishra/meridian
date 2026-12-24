@@ -160,10 +160,21 @@ def report_versions(case_id: UUID, context: BankContext = Depends(employee)) -> 
             dict(row)
             for row in conn.execute(
                 text("""
-            SELECT r.investigation_run_id,r.status,r.started_at,r.completed_at,c.version AS configuration_version
-            FROM investigation_runs r LEFT JOIN investigation_configurations c USING(configuration_id)
-            WHERE r.case_id=:id AND r.status IN ('COMPLETE','INCOMPLETE_INSUFFICIENT_EVIDENCE')
-            ORDER BY r.started_at DESC,r.investigation_run_id
+            WITH numbered AS (
+                SELECT
+                    r.investigation_run_id,
+                    r.status,
+                    r.started_at,
+                    r.completed_at,
+                    r.supersedes_run_id,
+                    c.version AS configuration_version,
+                    ROW_NUMBER() OVER (ORDER BY r.started_at ASC NULLS LAST, r.investigation_run_id ASC)::int AS run_number
+                FROM investigation_runs r
+                LEFT JOIN investigation_configurations c USING(configuration_id)
+                WHERE r.case_id=:id AND r.status IN ('COMPLETE','INCOMPLETE_INSUFFICIENT_EVIDENCE')
+            )
+            SELECT * FROM numbered
+            ORDER BY started_at DESC NULLS LAST, investigation_run_id DESC
         """),
                 {"id": case_id},
             ).mappings()
@@ -280,19 +291,53 @@ def dashboard(context: BankContext = Depends(employee)) -> Any:
             .mappings()
             .one()
         )
-        recent = [
-            _enrich_job(dict(row))
-            for row in conn.execute(
-                text("""
-            SELECT j.*, r.status AS run_status, c.coverage AS run_coverage
+        recent = []
+        for row in conn.execute(
+            text("""
+            WITH run_counts AS (
+                SELECT case_id, count(*)::int AS run_count
+                FROM investigation_runs
+                GROUP BY case_id
+            ),
+            job_numbers AS (
+                SELECT job_id,
+                       ROW_NUMBER() OVER (PARTITION BY case_id ORDER BY created_at ASC, job_id ASC)::int AS run_number
+                FROM investigation_jobs
+                WHERE bank_id=:bank
+            )
+            SELECT j.*,
+                   r.status AS run_status,
+                   c.coverage AS run_coverage,
+                   COALESCE(cust.full_name, 'Customer information unavailable') AS customer_name,
+                   COALESCE(ir.external_id, a.alert_reasons->>'external_ref') AS external_alert_ref,
+                   a.alert_type,
+                   a.raised_at,
+                   jn.run_number,
+                   COALESCE(rc.run_count, 0) AS run_count
             FROM investigation_jobs j
-            LEFT JOIN investigation_runs r ON r.investigation_run_id=j.run_id
-            LEFT JOIN investigation_coverage c ON c.investigation_run_id=j.run_id
+            JOIN cases cs ON cs.case_id = j.case_id
+            JOIN alerts a ON a.alert_id = cs.alert_id
+            LEFT JOIN customers cust ON cust.customer_id = a.customer_id
+            LEFT JOIN intake_records ir ON ir.kind = 'alert' AND ir.internal_id = a.alert_id
+            LEFT JOIN investigation_runs r ON r.investigation_run_id = j.run_id
+            LEFT JOIN investigation_coverage c ON c.investigation_run_id = j.run_id
+            LEFT JOIN run_counts rc ON rc.case_id = j.case_id
+            LEFT JOIN job_numbers jn ON jn.job_id = j.job_id
             WHERE j.bank_id=:bank ORDER BY j.created_at DESC LIMIT 5
         """),
-                {"bank": context.bank_id},
-            ).mappings()
-        ]
+            {"bank": context.bank_id},
+        ).mappings():
+            item = _enrich_job(dict(row))
+            for field in (
+                "customer_name",
+                "external_alert_ref",
+                "alert_type",
+                "raised_at",
+                "run_number",
+                "run_count",
+            ):
+                item[field] = row.get(field)
+            recent.append(item)
         from meridian.jobs.worker import HEARTBEAT_STALE_SECONDS, STUCK_RUNNING_SECONDS
 
         ops = (

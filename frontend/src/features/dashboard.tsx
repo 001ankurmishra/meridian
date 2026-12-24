@@ -29,7 +29,7 @@ export function BankDashboard() {
       <div className="stats dashboard-stats">{metrics.map(([key,label]) => <StatCard key={key} label={label}>{data.totals[key]}</StatCard>)}</div>
       <div className="columns">
         <section className="card stack"><h2>Recent investigations</h2>
-          {data.recent.length ? data.recent.map(job => <div className="split" key={job.job_id}><div><Link href={`/cases/${job.case_id}/investigation`}>Investigation {job.case_id.slice(0,8)}</Link><br/><small>{new Date(job.created_at).toLocaleString()} · {coverageLabel(job.coverage_status, job.coverage_complete)}</small></div><StatusBadge value={job.status}/></div>) : <p>No investigation jobs yet.</p>}
+          {data.recent.length ? data.recent.map(job => <div className="split" key={job.job_id}><div><Link href={`/cases/${job.case_id}/investigation`}>{job.customer_name ? `${job.customer_name}` : `Investigation ${job.case_id.slice(0,8)}`}</Link>{job.run_number && job.run_number > 1 ? <> <span className="badge">Rerun #{job.run_number}</span></> : null}<br/><small>{job.external_alert_ref ? `${job.external_alert_ref} · ` : ""}{job.alert_type ? `${job.alert_type.replaceAll("_", " ")} · ` : ""}{new Date(job.created_at).toLocaleString()} · {coverageLabel(job.coverage_status, job.coverage_complete)}</small></div><StatusBadge value={job.status}/></div>) : <p>No investigation jobs yet.</p>}
           <Link href="#history">View investigation history</Link>
         </section>
         <section className="card stack"><h2>Recent notifications</h2>
