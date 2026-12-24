@@ -9,10 +9,8 @@ test.use({baseURL: "http://127.0.0.1:3000"});
 async function signIn(page: Page, email: string) {
   await page.goto("/overview");
   const creds = JSON.parse(readFileSync("../.env.demo-employees.json", "utf8"));
-  const freshCode = () => execFileSync("../.venv/bin/python", ["-c", "import json,pyotp,sys; print(pyotp.TOTP(json.load(open('../.env.demo-employees.json'))[sys.argv[1]]['secret']).now())", email], {encoding:"utf8"}).trim();
   await page.getByLabel("Work email").fill(email);
   await page.getByLabel("Password", {exact:true}).fill(creds[email].password);
-  await page.getByLabel("Authenticator code").fill(freshCode());
   await page.getByRole("button", {name:"Sign in", exact:true}).click();
   await expect(page.getByRole("heading",{name:"Overview"})).toBeVisible();
   await expect(page.getByLabel("Bank dashboard")).toBeVisible();

@@ -5,6 +5,7 @@
 - **Branch & schema:** `v1.1-remediation`, Alembic head `b709c1202222` (both marked demo banks upgraded). Pre-migration `pg_dump` backups live outside the repo under `~/.meridian-backups/`.
 - **Key runtime behavior:** `worker` runs one thread per bank with `worker_heartbeats`, `GET /ready` (separate from `/health`), configurable `3+2` DB pool (`DB_POOL_SIZE`/`DB_MAX_OVERFLOW`), bounded SQL graph walk (`traverse_bounded_subgraph`), snapshot v5 (`graph_scope` with conservative truncated-scope stale gating), `meridian-hosted-extractive-v2` extractive projection (with `LLM_PROVIDER=mock` in local/CI runs), and `docker-compose.release.yml` (zero source bind mounts).
 - **Verification & review:** See [FINAL_REVIEW_V1_1.MD](FINAL_REVIEW_V1_1.MD) (self-assessment by the implementing agent, not an independent review) and [V1_1_REMEDIATION.md](V1_1_REMEDIATION.md). Repeatable verification: `scripts/verify-all.sh`. Coupled Compose rebuild helper: `scripts/demo-rebuild.sh`.
+- **Post-V1.1 auth change (2026-12-24, branch `remove-totp-mfa`):** TOTP/authenticator MFA was removed by operator decision. Email + password login (`method="password"`), single-step invite + password enrollment, OIDC SSO, password rules, rate limits, lockout, and login audit remain active. Re-enabling MFA (or enforcing IdP MFA) is required before any real-bank pilot.
 - **Historical records below** document earlier dated T01–T13 checkpoints and are preserved verbatim.
 
 ## Two-bank demo direction

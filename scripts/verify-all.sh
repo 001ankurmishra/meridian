@@ -27,15 +27,6 @@ if [[ -f .env.banks ]]; then
 fi
 COMPOSE+=(-f docker-compose.yml -f docker-compose.banks.yml)
 
-wait_totp_window() {
-  .venv/bin/python - <<'PY'
-import time
-rem = 30 - (int(time.time()) % 30)
-if rem < 28:
-    time.sleep(rem + 1)
-PY
-}
-
 WORKER_STOPPED=0
 restore_worker() {
   if [[ "$WORKER_STOPPED" -eq 1 ]]; then
@@ -59,7 +50,6 @@ echo "=== 4. Legacy Chromium E2E ==="
 PYTHONPATH=src .venv/bin/python frontend/e2e/run.py
 
 echo "=== 5. Two-bank Chromium: final-workspace.spec.ts ==="
-wait_totp_window
 (cd frontend && MERIDIAN_FINAL_E2E=1 npx playwright test final-workspace.spec.ts)
 
 # Load host demo URLs from .env.banks without printing secrets.
@@ -83,7 +73,6 @@ bank_urls = json.dumps({k: to_host(v) for k, v in json.loads(env['BANK_DATABASE_
 print(f"export DEMO_HOST_DB_URL={shlex.quote(db_url)}")
 print(f"export DEMO_HOST_DIR_URL={shlex.quote(dir_url)}")
 print(f"export DEMO_HOST_BANK_URLS={shlex.quote(bank_urls)}")
-print(f"export DEMO_HOST_MFA_KEY={shlex.quote(env['MERIDIAN_MFA_KEY'])}")
 print(f"export DEMO_HOST_CONN_KEYS={shlex.quote(env['MERIDIAN_CONNECTOR_KEYS'])}")
 PY
 )"
@@ -98,11 +87,9 @@ echo "=== 6. Host-worker two-bank specs (pausing Docker worker) ==="
 WORKER_STOPPED=1
 for spec in integrations.spec.ts config-jobs.spec.ts intake.spec.ts; do
   echo "--- Running $spec ---"
-  wait_totp_window
   DATABASE_URL="$DEMO_HOST_DB_URL" \
   DIRECTORY_DATABASE_URL="$DEMO_HOST_DIR_URL" \
   BANK_DATABASE_URLS="$DEMO_HOST_BANK_URLS" \
-  MERIDIAN_MFA_KEY="$DEMO_HOST_MFA_KEY" \
   MERIDIAN_CONNECTOR_KEYS="$DEMO_HOST_CONN_KEYS" \
   MERIDIAN_BROWSER_SPEC="$spec" \
   MERIDIAN_INTAKE_E2E=1 \
@@ -115,14 +102,12 @@ for _ in $(seq 1 20); do
   if curl -sf http://127.0.0.1:8000/ready >/dev/null; then break; fi
   sleep 2
 done
-wait_totp_window
 MERIDIAN_BANKS_E2E=1 \
 MERIDIAN_OIDC_LOCAL_TEST=1 \
 MERIDIAN_OIDC_PROVIDERS='{"bank-a":{"issuer":"http://127.0.0.1:8100","client_id":"meridian-alder","redirect_uri":"http://127.0.0.1:3001/api/auth/oidc/callback"},"bank-b":{"issuer":"http://127.0.0.1:8100","client_id":"meridian-birch","redirect_uri":"http://127.0.0.1:3001/api/auth/oidc/callback"}}' \
 DATABASE_URL="$DEMO_HOST_DB_URL" \
 DIRECTORY_DATABASE_URL="$DEMO_HOST_DIR_URL" \
 BANK_DATABASE_URLS="$DEMO_HOST_BANK_URLS" \
-MERIDIAN_MFA_KEY="$DEMO_HOST_MFA_KEY" \
 MERIDIAN_CONNECTOR_KEYS="$DEMO_HOST_CONN_KEYS" \
 PYTHONPATH=src .venv/bin/python - <<'PY'
 import os, shutil, signal, subprocess, tempfile, time
@@ -181,10 +166,9 @@ finally:
 PY
 
 echo "=== 8. C01 recipient probe -> ${OUT_DIR}/ ==="
-wait_totp_window
 PROBE_TMP="$(mktemp frontend/.verify-probe-XXXXXX.cjs)"
 trap 'rm -f "$PROBE_TMP"; restore_worker' EXIT
-sed "s|../docs/verification/final-review|../${OUT_DIR}|g" docs/verification/final-review/browser-probe.cjs > "$PROBE_TMP"
+sed -e "s|../docs/verification/final-review|../${OUT_DIR}|g" -e "/pyotp\.TOTP/d" -e "/Authenticator code/d" docs/verification/final-review/browser-probe.cjs > "$PROBE_TMP"
 (cd frontend && node "$(basename "$PROBE_TMP")")
 rm -f "$PROBE_TMP"
 

@@ -4,12 +4,10 @@ import argparse
 import json
 import os
 import secrets
-import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
-import pyotp
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
@@ -20,7 +18,7 @@ from meridian.identity.tokens import hash_token
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--api", default="http://127.0.0.1:8001")
 parser.add_argument(
-    "--show", help="Display password and current MFA code for one fixture employee"
+    "--show", help="Display password for one fixture employee"
 )
 args = parser.parse_args()
 path = Path(".env.demo-employees.json")
@@ -28,7 +26,6 @@ if args.show:
     entry = json.loads(path.read_text())[args.show]
     print("Email:", args.show)
     print("Password:", entry["password"])
-    print("Authenticator code:", pyotp.TOTP(entry["secret"]).now())
     raise SystemExit
 url = make_url(os.environ["DATABASE_URL"]).set(database="meridian_demo_directory")
 engine = create_engine(url)
@@ -81,21 +78,12 @@ with httpx.Client(base_url=args.api, timeout=30) as api:
                 "/auth/enroll", json={"invitation": invitation, "password": password}
             )
             setup.raise_for_status()
-            secret = setup.json()["secret"]
-            # Use the previous accepted TOTP window so the next login can use
-            # the current window without replaying enrollment's code.
-            code = pyotp.TOTP(secret).at(int(time.time()) - 30)
-            records[email] = {"password": password, "secret": secret}
-            # Save before confirmation to recover after an interrupted HTTP request.
+            records[email] = {"password": password}
             temp = path.with_name(path.name + "." + secrets.token_hex(8))
             fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w") as file:
                 json.dump(records, file)
             os.replace(temp, path)
-            confirm = api.post(
-                "/auth/enroll/confirm", json={"invitation": invitation, "code": code}
-            )
-            confirm.raise_for_status()
             print("Enrolled", email)
 engine.dispose()
 print("Private fixture credentials saved to .env.demo-employees.json")

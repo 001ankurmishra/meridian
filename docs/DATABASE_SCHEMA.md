@@ -21,7 +21,7 @@ repeatably. They contain no customer, transaction, investigation or policy rows.
 | banks | bank_id; display_name; unique database_name |
 | bank_memberships | identity_id UUID; bank_id FK; unique email/identity label; kind employee/integration; is_verified; is_active |
 | identity_sessions | session_id UUID; identity_id FK; unique token_hash; expires_at; revoked_at |
-| employee_credentials | identity_id FK/PK; salted password hash; encrypted MFA secret; last TOTP counter; invite hash/expiry; enrolled; failures; locked_until |
+| employee_credentials | identity_id FK/PK; salted password hash; deprecated unused `mfa_secret`/`mfa_counter` columns (kept after post-V1.1 MFA removal; runtime `UPDATE` revoked); invite hash/expiry; enrolled; failures; locked_until |
 | oidc_subjects | issuer + subject PK; identity_id FK |
 | oidc_attempts | state_hash PK; bank_id FK; nonce; PKCE verifier; expires_at |
 | identity_audit_events | event_id UUID; identity_id; action; actor_id; occurred_at; append-only runtime grant |

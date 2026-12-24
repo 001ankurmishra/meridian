@@ -19,17 +19,11 @@ class Strict(BaseModel):
 class Login(Strict):
     email: str = Field(max_length=320)
     password: str = Field(max_length=256)
-    code: str = Field(max_length=8)
 
 
 class Enrollment(Strict):
     invitation: str = Field(max_length=128)
     password: str = Field(min_length=12, max_length=256)
-
-
-class Confirmation(Strict):
-    invitation: str = Field(max_length=128)
-    code: str = Field(max_length=8)
 
 
 class OIDCStart(Strict):
@@ -54,7 +48,7 @@ def denied() -> HTTPException:
 def login(body: Login) -> dict[str, str]:
     enabled()
     try:
-        token = passwords.login(body.email, body.password, body.code)
+        token = passwords.login(body.email, body.password)
     except passwords.LoginRateLimited:
         raise HTTPException(
             429, "Too many sign-in attempts", headers={"Retry-After": "60"}
@@ -65,18 +59,9 @@ def login(body: Login) -> dict[str, str]:
 
 
 @router.post("/enroll")
-def enroll(body: Enrollment) -> dict[str, str]:
+def enroll(body: Enrollment) -> dict[str, bool]:
     enabled()
-    result = passwords.begin_enrollment(body.invitation, body.password)
-    if not result:
-        raise denied()
-    return result
-
-
-@router.post("/enroll/confirm")
-def confirm(body: Confirmation) -> dict[str, bool]:
-    enabled()
-    if not passwords.confirm_enrollment(body.invitation, body.code):
+    if not passwords.begin_enrollment(body.invitation, body.password):
         raise denied()
     return {"enrolled": True}
 

@@ -85,8 +85,13 @@ roles do not control employee application permissions; membership does.
 - A bank operator must approve a membership before enrollment. A 24-hour,
   one-time invitation is delivered to that work email through SSL SMTP
   (local fixture invitations are simulated). Enrollment requires the
-  invitation and TOTP confirmation. Passwords use salted scrypt with
-  N=32768, r=8, p=3. Earlier local verifier hashes are upgraded after successful MFA. MFA setup keys are Fernet-encrypted at rest.
+  invitation and password (at least 12 characters). Passwords use salted scrypt with
+  N=32768, r=8, p=3. Earlier local verifier hashes are upgraded after successful login.
+  **Post-V1.1 update (2026-12-24):** TOTP/authenticator MFA was removed by operator decision;
+  email + password login and OIDC SSO remain, along with password rules, per-email/IP rate
+  limits, 5-failure lockout, and login audit (`SESSION_ISSUED_PASSWORD`). Existing `mfa_secret` and
+  `mfa_counter` columns remain unused in the directory database. **Re-enabling MFA (or
+  enforcing IdP MFA via SSO) is required before any real-bank pilot.**
   Time-based codes are single-use with a one-step clock window. Five
   failed attempts lock the identified password account for 15 minutes.
 - Bank SSO uses per-bank configured OIDC providers and the authorization-code
@@ -248,7 +253,7 @@ Under [ADR-0003](decisions/0003-llm-provider-abstraction.md), only the optional 
 
 ## Browser session boundary
 
-The browser obtains the server-side session through password/MFA or the OIDC callback. The legacy development token path uses an Authorization header. Never store the bearer in browser storage, URLs, logs, public environment variables, fixtures or bundles. Exclude login from screenshots, traces and network recordings.
+The browser obtains the server-side session through email + password or the OIDC callback (TOTP/authenticator MFA was removed after V1.1). The legacy development token path uses an Authorization header. Never store the bearer in browser storage, URLs, logs, public environment variables, fixtures or bundles. Exclude login from screenshots, traces and network recordings.
 
 - **Secrets.** Generate a separate 32-byte key using `openssl rand -hex 32`. Only the frontend server receives MERIDIAN_SESSION_KEY. Only the app receives LLM_API_KEY. Keep private configuration out of Git and both image contexts. Do not share resolved Compose configuration.
 - **Cookie.** The [gateway](../frontend/src/lib/gateway.ts) uses an encrypted, host-only HttpOnly session cookie scoped to /api, SameSite Strict, Secure outside local HTTP loopback. The encrypted content expires in 30 minutes. Use the exact MERIDIAN_WEB_ORIGIN, including the port. The default is http://127.0.0.1:3000. Do not expose this local stack publicly.
@@ -319,11 +324,11 @@ PostgreSQL fixed-window rate counters (fail-closed `503 DATABASE_ERROR` on stora
 
 The tenant must be explicitly classified synthetic and hosted provider authorization must be granted before bank-mode model transmission. Both API and worker enforce the hosted gate. The deterministic report remains available upon advisory denial or failure.
 
-`MERIDIAN_CONNECTOR_KEYS` defines distinct bank key rings (active first). `docker-compose.banks.yml` now explicitly clears `MERIDIAN_CONNECTOR_KEY` (both live demo banks' stored ciphertexts decrypt solely with `MERIDIAN_CONNECTOR_KEYS`). Bank mode validates `DIRECTORY_DATABASE_URL`, `BANK_DATABASE_URLS`, `MERIDIAN_MFA_KEY`, and `MERIDIAN_CONNECTOR_KEYS` at API and worker startup without printing secret values. OIDC endpoints apply the same DNS/IP SSRF guard as bank connectors (rejecting private, link-local, metadata, and loopback targets outside `MERIDIAN_OIDC_LOCAL_TEST=1`). `harden_legacy_db_connect()` revokes `PUBLIC CONNECT` on `meridian_db` while preserving `meridian_app` and `meridian_loader`.
+`MERIDIAN_CONNECTOR_KEYS` defines distinct bank key rings (active first). `docker-compose.banks.yml` now explicitly clears `MERIDIAN_CONNECTOR_KEY` (both live demo banks' stored ciphertexts decrypt solely with `MERIDIAN_CONNECTOR_KEYS`). Bank mode validates `DIRECTORY_DATABASE_URL`, `BANK_DATABASE_URLS`, and `MERIDIAN_CONNECTOR_KEYS` at API and worker startup without printing secret values (`MERIDIAN_MFA_KEY` is no longer required after post-V1.1 MFA removal). OIDC endpoints apply the same DNS/IP SSRF guard as bank connectors (rejecting private, link-local, metadata, and loopback targets outside `MERIDIAN_OIDC_LOCAL_TEST=1`). `harden_legacy_db_connect()` revokes `PUBLIC CONNECT` on `meridian_db` while preserving `meridian_app` and `meridian_loader`.
 
 **Documented H08 demo boundaries and production requirements:**
 - **Database TLS:** Local Compose Postgres runs with `ssl=off` and `listen_addresses=*` on a loopback-published port (`127.0.0.1:5432`). Production requires TLS-enabled Postgres (`ssl=on`, valid CA/server cert, `sslmode=verify-full` in all DSNs) and private network segmentation.
-- **Secret rotation:** `MERIDIAN_CONNECTOR_KEYS` supports zero-downtime `MultiFernet` ring rotation (prepend new key, re-save unchanged connectors to rewrap, remove old key). `MERIDIAN_MFA_KEY` is currently a single Fernet key (rotating requires re-encrypting `employee_credentials.mfa_secret` offline); `MERIDIAN_SESSION_KEY` is a single 32-byte hex key (rotating invalidates active browser cookies immediately); DB role passwords require coordinated `ALTER ROLE` and service restart. Managed KMS/vault and automated rotation remain external pilot requirements.
+- **Secret rotation:** `MERIDIAN_CONNECTOR_KEYS` supports zero-downtime `MultiFernet` ring rotation (prepend new key, re-save unchanged connectors to rewrap, remove old key). `MERIDIAN_SESSION_KEY` is a single 32-byte hex key (rotating invalidates active browser cookies immediately); DB role passwords require coordinated `ALTER ROLE` and service restart. (`MERIDIAN_MFA_KEY` is unused after post-V1.1 MFA removal.) Managed KMS/vault and automated rotation remain external pilot requirements.
 - **Shared app/worker compromise boundary:** Both `app` and `worker` share `.env.banks` (all bank DSNs, `MERIDIAN_MFA_KEY`, and `MERIDIAN_CONNECTOR_KEYS`), and `worker`/`bank-api-a`/`bank-api-b` share `app`'s network namespace. Compromise of `app` or `worker` exposes all configured banks. Separate service principals, workloads, and clusters are external pilot requirements.
 - **Default development passwords:** `docker-compose.yml` falls back to hardcoded local defaults (`meridian_pass`, `meridian_app_pass`, `meridian_loader_pass`) when env vars are unset. Never deploy without overriding every password from a secret manager (and keep `MERIDIAN_DB_PASSWORD` out of runtime workloads).
 

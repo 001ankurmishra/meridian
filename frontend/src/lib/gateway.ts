@@ -198,7 +198,7 @@ export async function gateway(req: NextRequest, parts: string[]) {
       return reply(422);
     }
   }
-  const publicAuth = ["auth/providers", "auth/enroll", "auth/enroll/confirm", "auth/oidc/start"];
+  const publicAuth = ["auth/providers", "auth/enroll", "auth/oidc/start"];
   if (publicAuth.includes(authPath)) {
     if ((authPath === "auth/providers" ? "GET" : "POST") !== req.method) return reply(404);
     try {

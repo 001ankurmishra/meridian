@@ -522,10 +522,10 @@ def test_h09_rate_limited_login_and_expired_revoked_credential_audited_once_per_
         # Exhaust login-email cap (10/min), then trigger 3 rate-limited calls.
         monkeypatch.setattr(passwords, "password_matches", lambda *a: False)
         for _ in range(10):
-            passwords.login("nobody@bank-a.example", "wrong-password-12", "000000")
+            passwords.login("nobody@bank-a.example", "wrong-password-12")
         for _ in range(3):
             with pytest.raises(passwords.LoginRateLimited):
-                passwords.login("nobody@bank-a.example", "wrong-password-12", "000000")
+                passwords.login("nobody@bank-a.example", "wrong-password-12")
 
         with dir_engine.connect() as conn:
             rl_audits = conn.scalar(
