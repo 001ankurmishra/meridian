@@ -1,4 +1,4 @@
-# Two-bank local demo (T01–T06)
+# Two-bank local demo (T01–T13 & V1.1)
 
 All data here is fictional. Run commands from the active `mcode` checkout.
 
@@ -133,6 +133,19 @@ bash scripts/demo-rebuild.sh --build  # rebuild images first, then recreate toge
 The `worker` container reports health from per-bank rows in `worker_heartbeats`,
 and `GET /ready` checks both database connectivity and heartbeat freshness
 separately from `GET /health`.
+
+For release-style execution without host source bind mounts, layer
+`docker-compose.release.yml` on top:
+
+```bash
+docker compose --env-file .env.banks \
+  -f docker-compose.yml -f docker-compose.banks.yml -f docker-compose.release.yml \
+  up -d --build
+```
+
+Run the full V1.1 verification suite (Ruff, mypy, frontend checks, full pytest,
+legacy Chromium, all 5 two-bank Playwright specs, C01 probe, docs check,
+gitleaks, and `git diff --check`) via `bash scripts/verify-all.sh`.
 
 The three new databases share the local PostgreSQL cluster.
 

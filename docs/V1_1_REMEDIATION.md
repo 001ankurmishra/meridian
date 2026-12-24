@@ -21,7 +21,7 @@ Baseline: [independent final review](FINAL_REVIEW.MD) and [recorded reproduction
 | M05 | P1 | VERIFIED | Slice 5 Phase B1 (`7281be5`). Connector enforces `5s` per-attempt and `8s` total monotonic deadlines (including DNS lookup, connect, chunked read, and retry), honours `Retry-After` up to `3s` (no retry above `3s` or invalid), preserves first-page records while marking `next_page`/`has_more` responses partial and forcing incomplete coverage with a limitation, and separates `transport_ok` from `contract_valid`/`contract_reason` in `/integrations/connector/test` and the UI. Circuit breaker and egress telemetry remain documented limitations. |
 | M06 | P1 | IN_PROGRESS | Slice 6 Phase B (`pypdf 7.4.2`, `pip-audit` & `npm audit` clean, `testpaths = ["tests"]`, config-seed test hygiene, `docker-compose.release.yml` built & verified with zero source mounts, `scripts/verify-all.sh`, CI `two-bank`/SBOM/Trivy/manifest). Kept `IN_PROGRESS`: GitHub Actions CI cannot be proven without a push; no `git tag` created. |
 | M07 | P2 | IN_PROGRESS | Slice 7 Part 1 implemented (enriched case history with external alert ref, alert type/time, run count, evidence/coverage status, search/filter/sort; distinct rerun numbering; summary-first report with collapsed technical/UUID tables; guided connector form + mapping filter + admin confirmations; backend & Vitest tests green). Pending final Chromium verification & rebuild in `scripts/verify-all.sh`. |
-| L01 | P2 | Pending | Documentation drift. Current migration, architecture, provider/security and launch instructions with preserved historical records. |
+| L01 | P2 | VERIFIED | Slice 7 Part 3: aligned active doc headers/behavior (`DATABASE_SCHEMA.md`, `STATE.md`, `SECURITY.md`, `TWO_BANK_DEMO.md`, `ARCHITECTURE.md`, `TESTING.md`, `RESULT.MD`) to `b709c1202222`, `worker` hosted-narrative disclosure, `meridian-hosted-extractive-v2`, `GET /ready`, `scripts/verify-all.sh`, and `docker-compose.release.yml`; wrote self-assessment `FINAL_REVIEW_V1_1.MD`. Historical T01–T13 sections preserved. |
 
 Pending entries have no V1.1 implementation or verification result yet. Each subsequent entry records changed files, actual verification and limitations. Findings are resolved only after their acceptance criteria are verified.
 
@@ -253,6 +253,12 @@ Bank-mode evidence completion now requires an outgoing subject relationship, a t
 - **Guided connector form & admin confirmations (`frontend/src/app/integrations/page.tsx`, `frontend/e2e/integrations.spec.ts`, `frontend/e2e/config-jobs.spec.ts`):** Replaced raw JSON as the default connector configuration editor with a typed form (base URL, enabled toggle, auth mode, per-endpoint path/param/records_field/mapping selects) synced bidirectionally with raw JSON inside collapsed `<details>`. Added mapping filter search, confirmation checkboxes for `Save connector` and `Approve mapping`, and two-step inline `Revoke` → `Confirm revoke`. Updated E2E specs to open progressive-disclosure sections and confirm admin actions.
 - **Accessibility note:** Added visible `<label>` elements, descriptive headings, native controls, and text alongside status badges. No WCAG conformance claim or task-based usability study is claimed.
 - **Tests:** `tests/test_m07_history_and_ops.py` + `tests/test_api_endpoints.py` (`9 passed`), Ruff + mypy clean, ESLint + `tsc --noEmit` + Vitest (`43 passed`) + Next.js build clean.
+
+### L01 Slice 7 Part 3 documentation alignment (2026-12-24)
+
+- Updated `docs/DATABASE_SCHEMA.md` (head `b709c1202222` + `worker_heartbeats` grants), `docs/SECURITY.md` (accurate `worker` hosted-narrative disclosure), `docs/STATE.md` (current V1.1 banner), `docs/TWO_BANK_DEMO.md` (title `T01–T13 & V1.1`, release overlay & `scripts/verify-all.sh`), `docs/ARCHITECTURE.md` (per-bank worker threads, `3+2` pool, snapshot v5, `meridian-hosted-extractive-v2`), `docs/TESTING.md` (`testpaths = ["tests"]`, `scripts/verify-all.sh`, `scripts/benchmark_m02.py`), and `docs/RESULT.MD` (current V1.1 pointer).
+- Added [FINAL_REVIEW_V1_1.MD](FINAL_REVIEW_V1_1.MD) (explicitly marked as a self-assessment by the implementing agent, not an independent review) with all 18 findings, original vs corrected C01, M02 benchmark table, readiness scores, and the 26-scenario matrix.
+- Dated historical T01–T13 sections were preserved verbatim.
 
 ## Resumability
 

@@ -2,6 +2,8 @@
 
 ## Where we are today
 
+> **V1.1 update (2026-12-24):** Branch `v1.1-remediation` is at Alembic head `b709c1202222` with `C01`, `H01`, `H03`–`H06`, `M01`–`M05`, `M07` (pending final `verify-all.sh`), and `L01` remediated locally; `H02`, `H07`–`H09`, and `M06` remain `IN_PROGRESS` (external/CI/source-namespace items pending). See [FINAL_REVIEW_V1_1.MD](FINAL_REVIEW_V1_1.MD) (self-assessment by the implementing agent, not an independent review) and [V1_1_REMEDIATION.md](V1_1_REMEDIATION.md). Historical T01–T13 sections below are preserved as dated records.
+
 The active implementation is `mcode`. The dated sibling folders are snapshots. The current synthetic prototype runs a Next.js session gateway, a FastAPI modular monolith and PostgreSQL with pgvector. It supports deterministic transaction and graph analysis, synthetic watchlist checks, policy retrieval, evidence-linked reports and human review. The background worker automatically generates and persists a validated supplementary narrative for new bank-mode reports. Verified bank case intake creates durable investigation jobs automatically. The standalone worker runs the same orchestrator against the verified bank database. T05/T06 add canonical external-ID intake and employee-confirmed CSV/XLSX mapping and import, with local provenance and case deduplication. T03/T04 implement verified bank membership, separate scoped database connections, shared investigations with the Investigator role, password/MFA and bank-configured OIDC. The original single-bank development mode remains available. See [STATE.md](STATE.md) for verified capabilities and historical test results.
 
 ## What we want to achieve
