@@ -22,6 +22,7 @@ services:
       MERIDIAN_SESSION_KEY: ${MERIDIAN_DEMO_SESSION_KEY:-${MERIDIAN_SESSION_KEY:-}}
   worker:
     image: meridian-prototype:local
+    restart: unless-stopped
     env_file: .env.banks
     network_mode: service:app
     environment:
@@ -40,6 +41,18 @@ services:
       - ./src:/app/src:ro
       - draft_quota:/home/meridian/.meridian
     command: ["python", "-m", "meridian.jobs.worker"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import json,os,sys; from sqlalchemy import create_engine,text; urls=json.loads(os.environ['BANK_DATABASE_URLS']); ages=[create_engine(u).connect().execute(text(\"SELECT EXTRACT(EPOCH FROM (now()-MAX(last_heartbeat_at))) FROM worker_heartbeats WHERE bank_id=:b\"),{'b':b}).scalar() for b,u in urls.items()]; sys.exit(0 if ages and all(a is not None and float(a)<=30 for a in ages) else 1)",
+        ]
+      interval: 10s
+      timeout: 6s
+      retries: 6
+      start_period: 15s
     depends_on:
       app:
         condition: service_healthy
@@ -48,6 +61,7 @@ services:
         condition: service_healthy
   bank-api-a:
     image: meridian-prototype:local
+    restart: unless-stopped
     network_mode: service:app
     environment:
       MERIDIAN_DEMO_BANK_API_TOKEN: ${MERIDIAN_DEMO_A_API_TOKEN:-}
@@ -65,6 +79,7 @@ services:
       retries: 10
   bank-api-b:
     image: meridian-prototype:local
+    restart: unless-stopped
     network_mode: service:app
     environment:
       MERIDIAN_DEMO_BANK_API_TOKEN: ${MERIDIAN_DEMO_B_API_TOKEN:-}

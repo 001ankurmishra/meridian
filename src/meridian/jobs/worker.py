@@ -1,8 +1,11 @@
 # ruff: noqa: E501
 """Standalone PostgreSQL queue consumer. Session locks detect interrupted workers."""
 
+import json
 import logging
+import os
 import signal
+import socket
 from datetime import datetime, timezone
 from threading import Event, Thread
 from typing import Any
@@ -23,7 +26,34 @@ from meridian.identity.banks import (
 from meridian.orchestration.investigation_orchestrator import orchestrate_investigation
 
 MAX_ATTEMPTS = 3
+HEARTBEAT_STALE_SECONDS = 30
+STUCK_RUNNING_SECONDS = 300
 log = logging.getLogger(__name__)
+
+
+def record_heartbeat(
+    bank: BankContext,
+    *,
+    worker_id: str | None = None,
+    status: str = "idle",
+    details: dict[str, Any] | None = None,
+) -> None:
+    """Upsert a per-bank worker heartbeat row (least-privilege SELECT/INSERT/UPDATE)."""
+    wid = worker_id or f"{socket.gethostname()}-{os.getpid()}-{bank.bank_id}"
+    payload = json.dumps(details or {})
+    with bank.engine().begin() as conn:
+        conn.execute(
+            text("""
+                INSERT INTO worker_heartbeats(worker_id, bank_id, last_heartbeat_at, status, details)
+                VALUES (:wid, :bid, now(), :status, CAST(:details AS jsonb))
+                ON CONFLICT (worker_id) DO UPDATE SET
+                    bank_id = EXCLUDED.bank_id,
+                    last_heartbeat_at = now(),
+                    status = EXCLUDED.status,
+                    details = EXCLUDED.details
+            """),
+            {"wid": wid, "bid": bank.bank_id, "status": status, "details": payload},
+        )
 
 
 def terminal(
@@ -282,17 +312,34 @@ def banks() -> list[BankContext]:
 
 def run_bank_loop(bank: BankContext, stop: Event) -> None:
     """Process one bank's queue in its own thread so slow banks cannot starve others."""
+    worker_id = f"{socket.gethostname()}-{os.getpid()}-{bank.bank_id}"
     while not stop.is_set():
         try:
+            record_heartbeat(bank, worker_id=worker_id, status="polling")
             worked = work_once(bank)
+            record_heartbeat(
+                bank,
+                worker_id=worker_id,
+                status="worked" if worked else "idle",
+            )
             if not worked:
                 stop.wait(1)
         except Exception as exc:
+            code = error_code(exc)
             log.warning(
                 "Bank queue processing interrupted (%s): %s",
                 bank.bank_id,
-                error_code(exc),
+                code,
             )
+            try:
+                record_heartbeat(
+                    bank,
+                    worker_id=worker_id,
+                    status="degraded",
+                    details={"error_code": code},
+                )
+            except Exception:
+                pass
             stop.wait(2)
 
 

@@ -2,6 +2,7 @@ services:
   app:
     build: .
     image: meridian-prototype:local
+    restart: unless-stopped
     ports:
       - "127.0.0.1:${MERIDIAN_API_PORT:-8000}:8000"
     environment:
@@ -31,6 +32,7 @@ services:
 
   frontend:
     build: ./frontend
+    restart: unless-stopped
     environment:
       MERIDIAN_API_BASE_URL: http://app:8000
       MERIDIAN_WEB_ORIGIN: ${MERIDIAN_WEB_ORIGIN:-http://127.0.0.1:3000}
@@ -62,6 +64,7 @@ services:
 
   db:
     image: pgvector/pgvector:0.8.6-pg16-bookworm
+    restart: unless-stopped
     environment:
       - POSTGRES_USER=meridian_user
       - POSTGRES_PASSWORD=${MERIDIAN_DB_PASSWORD:-meridian_pass}

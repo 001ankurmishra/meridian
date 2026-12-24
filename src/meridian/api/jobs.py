@@ -293,8 +293,61 @@ def dashboard(context: BankContext = Depends(employee)) -> Any:
                 {"bank": context.bank_id},
             ).mappings()
         ]
+        from meridian.jobs.worker import HEARTBEAT_STALE_SECONDS, STUCK_RUNNING_SECONDS
+
+        ops = (
+            conn.execute(
+                text("""
+                SELECT
+                    COALESCE(
+                        EXTRACT(EPOCH FROM (now() - MIN(created_at) FILTER (WHERE status = 'QUEUED'))),
+                        0
+                    ) AS oldest_queued_seconds,
+                    count(*) FILTER (
+                        WHERE status = 'RUNNING'
+                          AND COALESCE(started_at, created_at) < now() - make_interval(secs => :stuck_secs)
+                    ) AS stuck_running_count,
+                    count(*) FILTER (
+                        WHERE status = 'FAILED' AND failure_code = 'ATTEMPTS_EXHAUSTED'
+                    ) AS attempts_exhausted_count
+                FROM investigation_jobs
+                WHERE bank_id = :bank
+            """),
+                {"bank": context.bank_id, "stuck_secs": STUCK_RUNNING_SECONDS},
+            )
+            .mappings()
+            .one()
+        )
+        hb = (
+            conn.execute(
+                text("""
+                SELECT
+                    MAX(last_heartbeat_at) AS last_heartbeat_at,
+                    EXTRACT(EPOCH FROM (now() - MAX(last_heartbeat_at))) AS heartbeat_age_seconds
+                FROM worker_heartbeats
+                WHERE bank_id = :bank
+            """),
+                {"bank": context.bank_id},
+            )
+            .mappings()
+            .one()
+        )
+        hb_age = (
+            round(float(hb["heartbeat_age_seconds"]), 2)
+            if hb["heartbeat_age_seconds"] is not None
+            else None
+        )
+        worker_healthy = hb_age is not None and hb_age <= HEARTBEAT_STALE_SECONDS
     return {
         "totals": totals,
         "recent": recent,
         "notifications": notifications(context)[:5],
+        "oldest_queued_seconds": round(float(ops["oldest_queued_seconds"] or 0), 2),
+        "stuck_running_count": int(ops["stuck_running_count"] or 0),
+        "attempts_exhausted_count": int(ops["attempts_exhausted_count"] or 0),
+        "last_heartbeat_at": hb["last_heartbeat_at"].isoformat()
+        if hb["last_heartbeat_at"] is not None
+        else None,
+        "heartbeat_age_seconds": hb_age,
+        "worker_healthy": worker_healthy,
     }

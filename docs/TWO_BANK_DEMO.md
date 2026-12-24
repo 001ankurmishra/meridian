@@ -119,6 +119,21 @@ Stable fixture IDs and conflict-safe inserts allow reruns with existing data.
 If an existing fixture has changed, verification reports an error and the
 provisioning command preserves that data. The single-bank loader is separate.
 
+### Recreating the packaged stack
+
+`worker`, `bank-api-a`, and `bank-api-b` share `network_mode: service:app` so
+the connector's loopback policy continues to apply. Always recreate them
+together after rebuilding or restarting `app`:
+
+```bash
+bash scripts/demo-rebuild.sh          # recreate app, worker, bank-api-a, bank-api-b
+bash scripts/demo-rebuild.sh --build  # rebuild images first, then recreate together
+```
+
+The `worker` container reports health from per-bank rows in `worker_heartbeats`,
+and `GET /ready` checks both database connectivity and heartbeat freshness
+separately from `GET /health`.
+
 The three new databases share the local PostgreSQL cluster.
 
 | Database | Contents |
