@@ -105,6 +105,7 @@ for spec in integrations.spec.ts config-jobs.spec.ts intake.spec.ts; do
   MERIDIAN_MFA_KEY="$DEMO_HOST_MFA_KEY" \
   MERIDIAN_CONNECTOR_KEYS="$DEMO_HOST_CONN_KEYS" \
   MERIDIAN_BROWSER_SPEC="$spec" \
+  MERIDIAN_INTAKE_E2E=1 \
   bash scripts/verify-integration-browser.sh
 done
 restore_worker
