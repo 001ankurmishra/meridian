@@ -8,7 +8,7 @@ Meridian V1.1 remediated the critical recipient-misattribution defect (`C01`), h
 
 Final finding counts across the 18 findings from [FINAL_REVIEW.MD](FINAL_REVIEW.MD):
 
-- **`VERIFIED` (13):** `C01`, `H01`, `H03`, `H04`, `H05`, `H06`, `M01`, `M02`, `M03`, `M04`, `M05`, `M07` (pending final `verify-all.sh` run below), `L01`.
+- **`VERIFIED` (13):** `C01`, `H01`, `H03`, `H04`, `H05`, `H06`, `M01`, `M02`, `M03`, `M04`, `M05`, `M07`, `L01`.
 - **`IN_PROGRESS` (5):** `H02` (source namespaces / authority precedence and unsupported correction types unbuilt), `H07` / `H08` / `H09` (code scope verified; institutional/external controls pending), `M06` (GitHub Actions CI cannot be verified without a push; no release `git tag`).
 
 ## 2. Architecture (current at `b709c1202222`)
@@ -42,7 +42,7 @@ See [V1_1_REMEDIATION.md](V1_1_REMEDIATION.md) for commit-by-commit details and 
 | M04 | Medium | VERIFIED | `tests/test_m04_hosted_projection.py` | Amount-deviation internal-transfer caveat lives in `interpretation` (omitted by `project()`) |
 | M05 | Medium | VERIFIED | `tests/test_m05_connector_reliability.py` | No circuit breaker or egress telemetry |
 | M06 | Medium | IN_PROGRESS | `pyproject.toml`, `docker-compose.release.yml`, `scripts/verify-all.sh`, `.github/workflows/ci.yml` | GitHub Actions CI unproven without a push; no `git tag`; local SBOM CLIs not installed |
-| M07 | Medium | VERIFIED* | `tests/test_m07_history_and_ops.py`, `frontend/tests/m07.test.tsx`, `frontend/e2e/` (*pending final `verify-all.sh` below) | No WCAG conformance audit or task-based usability study |
+| M07 | Medium | VERIFIED | `tests/test_m07_history_and_ops.py`, `frontend/tests/m07.test.tsx`, `frontend/e2e/` (final `scripts/verify-all.sh` passed with 0 skipped two-bank specs) | No WCAG conformance audit or task-based usability study |
 | L01 | Low | VERIFIED | Aligned `DATABASE_SCHEMA.md`, `STATE.md`, `SECURITY.md`, `TWO_BANK_DEMO.md`, `ARCHITECTURE.md`, `TESTING.md`, `RESULT.MD`, `FINAL_REVIEW_V1_1.MD` | Historical T01–T13 sections retained verbatim as dated records |
 
 ## 4. Original vs corrected C01 (recipient-side alerts)
@@ -74,9 +74,29 @@ Run against disposable `meridian_test` (`entities=2,000`, `max_hops=3`, `as_of=2
 
 *At `20,000` edges, both hit the `500`-node cap (`truncated=True`), so the selected 500-node frontier differs: old BFS iterates arbitrary Python `set`/NetworkX insertion order while the new SQL walk orders deterministically by `relationship_id`. `tests/test_m02_scalability.py` additionally verifies deterministic repeated node-cap truncation (`505`-node star) and exact edge-cap truncation (`2,005` parallel edges → sorted first `2,000`).
 
-## 7. Test & verification results (Slice 7)
+## 7. Test & verification results (Slice 7 final run)
 
-Latest full-suite run results are recorded here after `MERIDIAN_VERIFY_TAG=final bash scripts/verify-all.sh` completes (previous S6 baseline: `1363 passed`, legacy Chromium `26 passed, 5 skipped`, all 5 two-bank specs passed, `pip-audit` `0`, `npm audit` `0`).
+Full `MERIDIAN_VERIFY_TAG=final bash scripts/verify-all.sh` (2026-12-24, after `cf43ba6`, `5m3s`, exit `0`):
+
+| Check | Result |
+|---|---|
+| `ruff check .` | `All checks passed!` |
+| `mypy src/` | `Success: no issues found in 166 source files` |
+| Frontend `eslint` + `tsc --noEmit` + `next build --webpack` | Passed |
+| Vitest | **`43 passed`** (3 test files: `gateway`, `m07`, `parity`) |
+| Full `pytest -q` (disposable `meridian_test`) | **`1364 passed, 5 warnings in 105.77s`** |
+| Legacy Chromium `frontend/e2e/run.py` | **`26 passed, 5 skipped (14.3s)`** (the 5 skipped are the separate two-bank specs run immediately below) |
+| `final-workspace.spec.ts` | **`1 passed (9.0s)`** |
+| `integrations.spec.ts` | **`1 passed (4.7s)`** |
+| `config-jobs.spec.ts` | **`1 passed (8.5s)`** |
+| `intake.spec.ts` | **`1 passed (3.3s)`** |
+| `banks.spec.ts` | **`1 passed (3.8s)`** |
+| C01 recipient probe ([final receipt](verification/v1_1/final/independent-probe.json)) | Alder `8d2e37a3-6ed9-475d-a4a6-3c1d1f080d2b` & Birch `ff73dc4c-87d3-422d-913e-8d7305bea474` both **`INCOMPLETE_INSUFFICIENT_EVIDENCE`**, `coverage: null`, `narrative: "ABSTAIN"`, `unresolvedFindingReferences: []`, `signedOutReport: 401`, `foreignOrigin: 403`, `badCsv: 422` |
+| `scripts/check_docs.py` | `Checked 79 Markdown files` |
+| `gitleaks` (`85caad5..HEAD`) | `14 commits scanned ... no leaks found` |
+| `git diff --check` | Clean |
+
+Earlier Slice 6 audits (no dependency changes in Slice 7): `.venv/bin/pip-audit` `No known vulnerabilities found` (`pypdf 7.4.2`); `cd frontend && npm audit` `found 0 vulnerabilities`.
 
 ## 8. 26 final scenarios matrix
 
@@ -89,7 +109,7 @@ Latest full-suite run results are recorded here after `MERIDIAN_VERIFY_TAG=final
 | 5 | Scoped credential lifecycle (issue, TTL, rotate, overlap, revoke, deactivate) | `tests/test_h05_credentials.py` (5 tests) |
 | 6 | Intake deduplication & conflict detection | `tests/test_h02_record_corrections.py`, `tests/test_h02_correction_workflow.py::test_h02_file_preview_then_approval_and_api_entitlement_enforcement`, `frontend/e2e/intake.spec.ts` |
 | 7 | Sender direction arithmetic & `COMPLETE` | `tests/test_c01_subject_integrity.py::test_sender_regression_arithmetic_and_complete` |
-| 8 | Recipient direction abstention & refusal | `tests/test_c01_subject_integrity.py::test_recipient_abstains_completely`, `docs/verification/v1_1/S6/independent-probe.json` |
+| 8 | Recipient direction abstention & refusal | `tests/test_c01_subject_integrity.py::test_recipient_abstains_completely`, `docs/verification/v1_1/final/independent-probe.json` |
 | 9 | Unrelated / external non-sender direction | `tests/test_c01_subject_integrity.py::test_external_destination_non_sender_abstains`, `tests/test_c01_subject_integrity.py::test_intake_direction_matrix` |
 | 10 | Partial history & missing mandatory evidence | `tests/test_h01_evidence_semantics.py::test_connector_disabled_broken_partial_and_disabled_primary_check`, `frontend/e2e/integrations.spec.ts` |
 | 11 | Connector outage / trickle / DNS / 429 / pagination | `tests/test_m05_connector_reliability.py` (6 tests) |
@@ -113,7 +133,7 @@ Latest full-suite run results are recorded here after `MERIDIAN_VERIFY_TAG=final
 
 - **Linear Alembic head:** `b709c1202222` (`b709c1202216`–`b709c1202218` C01 integrity/immutability, `b709c1202219` `abandoned_at`, `b709c1202220`–`b709c1202221` H02 versioning/hardening, `b709c1202222` M03 `worker_heartbeats`).
 - **Backups:** `~/.meridian-backups/slice4-pre-b709c1202219/`, `slice5-pre-b709c1202220/`, `slice5-pre-b709c1202221/`, `slice6-pre-b709c1202222/`.
-- **Deployment:** `docker-compose.yml` + `docker-compose.banks.yml` (dev bind mounts) + `docker-compose.release.yml` (no source bind mounts; verified image digest `sha256:db3184e8116bd89446ed3104231100bd6b2a6b09fd1107fdc5b48c12fd887981` before Slice 7 rebuild). Coupled rebuild helper: `scripts/demo-rebuild.sh`.
+- **Deployment:** `docker-compose.yml` + `docker-compose.banks.yml` (dev bind mounts) + `docker-compose.release.yml` (no source bind mounts; rebuilt for Slice 7 M07 and running healthy with `GET /ready` `200`). Coupled rebuild helper: `scripts/demo-rebuild.sh`.
 
 ## 10. Pilot requirements & roadmap
 

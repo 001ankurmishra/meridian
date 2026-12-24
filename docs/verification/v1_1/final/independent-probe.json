@@ -1,0 +1,74 @@
+{
+  "alder": {
+    "historyDays": 90,
+    "velocityHours": 12,
+    "policyCount": 11,
+    "connector": "connection successful",
+    "badCsv": 422,
+    "foreignOrigin": 403,
+    "incoming": {
+      "caseId": "8d2e37a3-6ed9-475d-a4a6-3c1d1f080d2b",
+      "reference": "REVIEW-INCOMING-81df06ca-ff66-41ff-93bc-f046b7f69b4c",
+      "customer": "Alder Synthetic Supplier",
+      "status": "INCOMPLETE_INSUFFICIENT_EVIDENCE",
+      "coverage": null,
+      "findings": [
+        {
+          "observed_fact": "Policy reference: retrieval for alert type 'large_transaction' returned 1 passage(s): Alder Harbor large transfer review (version 1, chunk 0, synthetic).",
+          "derived_signal": "Passages were ranked by combined lexical and vector retrieval; fusion scores range from 0.0328 to 0.0328.",
+          "evidence_ids": [
+            "67dbb738-1757-4d39-b27a-c4123ef2b6c7"
+          ]
+        }
+      ],
+      "transactionRefs": [
+        {
+          "transaction_id": "14444957-5d31-59b4-8f6d-82c3e3cd0fb4",
+          "amount": "18000.00",
+          "currency": "USD",
+          "source_account_id": "d1d856ae-4b27-50c3-b885-9d60ea8db0a7",
+          "destination_account_id": "10ed1148-cfb4-5ea5-95b9-d0f3d65368f5"
+        }
+      ],
+      "unresolvedFindingReferences": [],
+      "narrative": "ABSTAIN"
+    },
+    "signedOutReport": 401
+  },
+  "birch": {
+    "historyDays": 180,
+    "velocityHours": 48,
+    "policyCount": 11,
+    "connector": "connection successful",
+    "badCsv": 422,
+    "foreignOrigin": 403,
+    "incoming": {
+      "caseId": "ff73dc4c-87d3-422d-913e-8d7305bea474",
+      "reference": "REVIEW-INCOMING-12ed2477-2e69-47b2-b92d-e0dbe58edee6",
+      "customer": "Birch Synthetic Contractor",
+      "status": "INCOMPLETE_INSUFFICIENT_EVIDENCE",
+      "coverage": null,
+      "findings": [
+        {
+          "observed_fact": "Policy reference: retrieval for alert type 'large_transaction' returned 1 passage(s): Birch Valley large transfer review (version 1, chunk 0, synthetic).",
+          "derived_signal": "Passages were ranked by combined lexical and vector retrieval; fusion scores range from 0.0328 to 0.0328.",
+          "evidence_ids": [
+            "8858e938-c2cb-4726-8d6b-f2c9adbe9eea"
+          ]
+        }
+      ],
+      "transactionRefs": [
+        {
+          "transaction_id": "f85f85f9-af00-5c1a-ab2d-f4353fb3d789",
+          "amount": "67000.00",
+          "currency": "EUR",
+          "source_account_id": "7811c688-4778-5670-ab7a-01dbf1ca04ca",
+          "destination_account_id": "a58f2b90-0ef0-5e04-8aff-d6699bcdb7d3"
+        }
+      ],
+      "unresolvedFindingReferences": [],
+      "narrative": "ABSTAIN"
+    },
+    "signedOutReport": 401
+  }
+}
