@@ -63,6 +63,8 @@ def register_record(
     internal_id: UUID,
     source: str,
     missing: list[str],
+    *,
+    register_version: bool = True,
 ) -> None:
     payload = canonical(record)
     encoded = encode(payload)
@@ -83,17 +85,19 @@ def register_record(
             "source": source,
         },
     )
-    conn.execute(
-        text(
-            "SELECT public.register_initial_record_version(:kind, :ref, :source, :sha)"
-        ),
-        {
-            "kind": kind,
-            "ref": record.external_id,
-            "source": source,
-            "sha": digest,
-        },
-    )
+    if register_version:
+        conn.execute(
+            text(
+                "SELECT public.register_initial_record_version("
+                ":kind, :ref, :source, :sha)"
+            ),
+            {
+                "kind": kind,
+                "ref": record.external_id,
+                "source": source,
+                "sha": digest,
+            },
+        )
 
 
 def missing_fields(data: dict[str, Any]) -> list[str]:
@@ -229,6 +233,8 @@ def apply_record(
     actor: UUID,
     actor_type: str = "human",
     allow_unresolved: bool = False,
+    *,
+    preview: bool = False,
 ) -> dict[str, Any]:
     data = canonical(record)
     existing = (
@@ -301,7 +307,15 @@ def apply_record(
                 text("SELECT public.insert_intake_source(:kind,:id,CAST(:p AS jsonb))"),
                 {"kind": kind, "id": internal_id, "p": encode(resolved)},
             )
-        register_record(conn, kind, record, internal_id, source, missing)
+        register_record(
+            conn,
+            kind,
+            record,
+            internal_id,
+            source,
+            missing,
+            register_version=not preview,
+        )
 
     case_id = (
         create_case(conn, internal_id, actor, actor_type) if kind == "alert" else None
@@ -325,6 +339,7 @@ def process_rows(
     allow_unresolved: bool = False,
     *,
     propose_corrections: bool = False,
+    preview: bool = False,
 ) -> dict[str, Any]:
     results: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
@@ -359,7 +374,14 @@ def process_rows(
                     continue
             with conn.begin_nested():
                 result = apply_record(
-                    conn, kind, record, source, actor, actor_type, allow_unresolved
+                    conn,
+                    kind,
+                    record,
+                    source,
+                    actor,
+                    actor_type,
+                    allow_unresolved,
+                    preview=preview,
                 )
         except ValidationError as exc:
             errors.extend(

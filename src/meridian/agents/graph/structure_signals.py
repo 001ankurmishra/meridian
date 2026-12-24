@@ -18,6 +18,7 @@ from sqlalchemy import Connection, Engine, text
 
 from meridian.agents.graph.errors import InvalidGraphInputError
 from meridian.agents.graph.subgraph import (
+    SubgraphResult,
     get_bounded_subgraph,
     get_entity_id_for_account,
 )
@@ -80,6 +81,8 @@ def compute_cycle_through_account(
     max_hops: int = MAX_CYCLE_HOPS,
     *,
     as_of: datetime | None = None,
+    subgraph: SubgraphResult | None = None,
+    edge_rows: Sequence[Any] | None = None,
 ) -> CycleResult:
     """Compute whether a directed TRANSACTED_WITH cycle exists through the account.
 
@@ -106,11 +109,16 @@ def compute_cycle_through_account(
     if max_hops < 2:
         raise InvalidGraphInputError("max_hops must be >= 2 for cycle")
 
-    start_entity_id = get_entity_id_for_account(engine, account_id)
-    if as_of is not None:
-        subgraph = get_bounded_subgraph(engine, start_entity_id, max_hops, as_of=as_of)
+    if subgraph is not None:
+        start_entity_id = subgraph.start_entity_id
     else:
-        subgraph = get_bounded_subgraph(engine, start_entity_id, max_hops)
+        start_entity_id = get_entity_id_for_account(engine, account_id)
+        if as_of is not None:
+            subgraph = get_bounded_subgraph(
+                engine, start_entity_id, max_hops, as_of=as_of
+            )
+        else:
+            subgraph = get_bounded_subgraph(engine, start_entity_id, max_hops)
 
     rel_ids = subgraph.relationship_ids
     if not rel_ids:
@@ -118,17 +126,24 @@ def compute_cycle_through_account(
             return CycleIncompleteTruncated(account_id=account_id)
         return CycleNotFound(account_id=account_id)
 
-    ctx = nullcontext(engine) if isinstance(engine, Connection) else engine.connect()
-    with ctx as conn:
-        rows = conn.execute(
-            text(
-                "SELECT relationship_id, source_entity_id, "
-                "target_entity_id, relationship_type "
-                "FROM graph_relationships "
-                "WHERE relationship_id = ANY(:rel_ids)"
-            ),
-            {"rel_ids": list(rel_ids)},
-        ).fetchall()
+    if edge_rows is not None:
+        rows: Sequence[Any] = edge_rows
+    else:
+        ctx = (
+            nullcontext(engine)
+            if isinstance(engine, Connection)
+            else engine.connect()
+        )
+        with ctx as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT relationship_id, source_entity_id, "
+                    "target_entity_id, relationship_type "
+                    "FROM graph_relationships "
+                    "WHERE relationship_id = ANY(:rel_ids)"
+                ),
+                {"rel_ids": list(rel_ids)},
+            ).fetchall()
 
     adj: dict[uuid.UUID, dict[uuid.UUID, uuid.UUID]] = {}
     for row in rows:
@@ -194,6 +209,8 @@ def compute_outbound_chain_depth(
     max_hops: int = MAX_CHAIN_HOPS,
     *,
     as_of: datetime | None = None,
+    subgraph: SubgraphResult | None = None,
+    edge_rows: Sequence[Any] | None = None,
 ) -> ChainDepthResult:
     """Compute the bounded outbound directed TRANSACTED_WITH chain depth.
 
@@ -219,30 +236,38 @@ def compute_outbound_chain_depth(
     if max_hops < 1:
         raise InvalidGraphInputError("max_hops must be >= 1 for chain")
 
-    start_entity_id = get_entity_id_for_account(engine, account_id)
-    if as_of is not None:
-        subgraph = get_bounded_subgraph(engine, start_entity_id, max_hops, as_of=as_of)
+    if subgraph is not None:
+        start_entity_id = subgraph.start_entity_id
     else:
-        subgraph = get_bounded_subgraph(engine, start_entity_id, max_hops)
+        start_entity_id = get_entity_id_for_account(engine, account_id)
+        if as_of is not None:
+            subgraph = get_bounded_subgraph(
+                engine, start_entity_id, max_hops, as_of=as_of
+            )
+        else:
+            subgraph = get_bounded_subgraph(engine, start_entity_id, max_hops)
 
     rel_ids = subgraph.relationship_ids
     rows: Sequence[Any] = []
     if rel_ids:
-        ctx = (
-            nullcontext(engine)
-            if isinstance(engine, Connection)
-            else engine.connect()
-        )
-        with ctx as conn:
-            rows = conn.execute(
-                text(
-                    "SELECT relationship_id, source_entity_id, "
-                    "target_entity_id, relationship_type "
-                    "FROM graph_relationships "
-                    "WHERE relationship_id = ANY(:rel_ids)"
-                ),
-                {"rel_ids": list(rel_ids)},
-            ).fetchall()
+        if edge_rows is not None:
+            rows = edge_rows
+        else:
+            ctx = (
+                nullcontext(engine)
+                if isinstance(engine, Connection)
+                else engine.connect()
+            )
+            with ctx as conn:
+                rows = conn.execute(
+                    text(
+                        "SELECT relationship_id, source_entity_id, "
+                        "target_entity_id, relationship_type "
+                        "FROM graph_relationships "
+                        "WHERE relationship_id = ANY(:rel_ids)"
+                    ),
+                    {"rel_ids": list(rel_ids)},
+                ).fetchall()
 
     adj: dict[uuid.UUID, dict[uuid.UUID, uuid.UUID]] = {}
     for row in rows:

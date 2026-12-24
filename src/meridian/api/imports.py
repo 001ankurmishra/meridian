@@ -145,6 +145,20 @@ def _expire_stale_batches(
     """Expire unconfirmed staged batches older than 24h in a committed transaction."""
     where_target = "AND batch_id=:id" if batch_id is not None else ""
     params: dict[str, Any] = {"id": batch_id} if batch_id is not None else {}
+    if batch_id is not None:
+        with context.engine().connect() as ro:
+            stale = ro.scalar(
+                text("""
+                SELECT 1 FROM intake_batches
+                WHERE batch_id=:id
+                  AND completed_at IS NULL
+                  AND abandoned_at IS NULL
+                  AND created_at < now() - interval '24 hours'
+                """),
+                params,
+            )
+        if not stale:
+            return
     with context.engine().begin() as conn:
         lock_intake(conn)
         expired = list(
@@ -441,7 +455,6 @@ def validate(
         raise HTTPException(422, "Mapping name is required")
     _expire_stale_batches(context, batch_id)
     with context.engine().begin() as conn:
-        lock_intake(conn)
         batch = stage(conn, batch_id, context, lock=True)
         if batch["completed_at"]:
             raise HTTPException(409, "Upload was already imported")
@@ -460,6 +473,7 @@ def validate(
                     batch["source"],
                     context.identity_id,
                     propose_corrections=True,
+                    preview=True,
                 )
             )
             preview.rollback()

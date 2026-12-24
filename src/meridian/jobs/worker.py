@@ -4,7 +4,7 @@
 import logging
 import signal
 from datetime import datetime, timezone
-from threading import Event
+from threading import Event, Thread
 from typing import Any
 from uuid import UUID
 
@@ -280,6 +280,48 @@ def banks() -> list[BankContext]:
     ]
 
 
+def run_bank_loop(bank: BankContext, stop: Event) -> None:
+    """Process one bank's queue in its own thread so slow banks cannot starve others."""
+    while not stop.is_set():
+        try:
+            worked = work_once(bank)
+            if not worked:
+                stop.wait(1)
+        except Exception as exc:
+            log.warning(
+                "Bank queue processing interrupted (%s): %s",
+                bank.bank_id,
+                error_code(exc),
+            )
+            stop.wait(2)
+
+
+def run_loop(stop: Event) -> None:
+    """Supervise one worker thread per bank and join all threads cleanly on stop."""
+    threads: dict[str, Thread] = {}
+    try:
+        while not stop.is_set():
+            try:
+                for bank in banks():
+                    existing = threads.get(bank.bank_id)
+                    if existing is None or not existing.is_alive():
+                        thread = Thread(
+                            target=run_bank_loop,
+                            args=(bank, stop),
+                            name=f"worker-{bank.bank_id}",
+                            daemon=True,
+                        )
+                        threads[bank.bank_id] = thread
+                        thread.start()
+            except Exception as exc:
+                log.warning("Directory unavailable: %s", error_code(exc))
+            stop.wait(2)
+    finally:
+        stop.set()
+        for thread in threads.values():
+            thread.join(timeout=10)
+
+
 def main() -> None:
     if bank_mode():
         validate_bank_mode_startup()
@@ -288,23 +330,7 @@ def main() -> None:
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     logging.basicConfig(level=logging.INFO)
     try:
-        while not stop.is_set():
-            try:
-                worked = False
-                for bank in banks():
-                    if stop.is_set():
-                        break
-                    try:
-                        worked = work_once(bank) or worked
-                    except Exception as exc:
-                        log.warning(
-                            "Bank queue processing interrupted: %s", error_code(exc)
-                        )
-                if not worked:
-                    stop.wait(1)
-            except Exception as exc:
-                log.warning("Directory unavailable: %s", error_code(exc))
-                stop.wait(2)
+        run_loop(stop)
     finally:
         dispose_pools()
 

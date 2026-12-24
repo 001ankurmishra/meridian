@@ -377,6 +377,7 @@ def orchestrate_investigation(
                             ),
                             as_of=graph_as_of,
                             extra_relationship_ids=tuple(extra_rels),
+                            subgraph=graph_dispatch_result.scope_subgraph,
                         )
                     except EntityNotFoundError:
                         # run_graph_agent already validates real entities on read_conn;

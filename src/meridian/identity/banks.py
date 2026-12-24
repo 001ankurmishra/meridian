@@ -88,11 +88,34 @@ def validate_bank_mode_startup() -> None:
         ) from None
 
 
+def _pool_config() -> tuple[int, int]:
+    """Read and validate bounded SQLAlchemy pool settings.
+
+    Connection budget formula (per PostgreSQL instance):
+        connections = (pool_size + max_overflow) * (N_banks + 1) * processes
+    Default 3 + 2 overflow = 5/pool; for ``app`` + ``worker`` (2 processes),
+    total = 10*N + 10, fitting up to N=8 banks inside PG's 97 usable slots.
+    """
+    try:
+        size = int(os.environ.get("DB_POOL_SIZE", "3"))
+        overflow = int(os.environ.get("DB_MAX_OVERFLOW", "2"))
+    except ValueError as exc:
+        raise RuntimeError("DB_POOL_SIZE and DB_MAX_OVERFLOW must be integers") from exc
+    if size < 1 or overflow < 0:
+        raise RuntimeError("DB_POOL_SIZE must be >= 1 and DB_MAX_OVERFLOW must be >= 0")
+    return size, overflow
+
+
 def _pool(url: str) -> Engine:
     with _lock:
         if url not in _pools:
+            size, overflow = _pool_config()
             _pools[url] = create_engine(
-                url, pool_pre_ping=True, pool_size=5, max_overflow=5, pool_recycle=1800
+                url,
+                pool_pre_ping=True,
+                pool_size=size,
+                max_overflow=overflow,
+                pool_recycle=1800,
             )
         return _pools[url]
 

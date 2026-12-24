@@ -1,6 +1,7 @@
 """GraphAgent dispatch slice."""
 
 import uuid
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -14,8 +15,8 @@ from meridian.agents.graph.structure_signals import (
 )
 from meridian.agents.graph.subgraph import (
     SubgraphResult,
-    get_bounded_subgraph,
     get_entity_id_for_account,
+    traverse_bounded_subgraph,
 )
 from meridian.orchestration.agent_run_tracking import record_agent_run
 
@@ -41,6 +42,7 @@ class GraphAgentExecutionResult:
     subgraph: SubgraphResult
     cycle: CycleResult
     chain: ChainDepthResult
+    scope_subgraph: SubgraphResult | None = None
 
 
 @dataclass(frozen=True)
@@ -51,6 +53,7 @@ class GraphAgentDispatchResult:
     result: SubgraphResult
     cycle_result: CycleResult
     chain_result: ChainDepthResult
+    scope_subgraph: SubgraphResult | None = None
 
 
 def _execute_graph_agent(
@@ -61,22 +64,42 @@ def _execute_graph_agent(
     *,
     as_of: datetime | None = None,
 ) -> GraphAgentExecutionResult:
-    """Helper to execute the graph operations.
+    """Helper to execute the graph operations with a single bounded SQL walk.
 
     1. Resolves the account to its entity_id.
-    2. Runs the bounded subgraph retrieval.
-    3. Computes cycle through account.
-    4. Computes outbound chain depth.
+    2. Traverses once to ``max(max_hops, relationship_hops, 1)``.
+    3. Slices the traversal for subgraph, cycle, chain, and scope capture.
     """
-    entity_id = get_entity_id_for_account(engine, account_id)
-    subgraph = get_bounded_subgraph(engine, entity_id, max_hops, as_of=as_of)
-    cycle = compute_cycle_through_account(
-        engine, account_id, max_hops=relationship_hops, as_of=as_of
+    scope_hops = max(max_hops, relationship_hops, 1)
+    ctx = nullcontext(engine) if isinstance(engine, Connection) else engine.connect()
+    with ctx as conn:
+        entity_id = get_entity_id_for_account(conn, account_id)
+        traversed = traverse_bounded_subgraph(conn, entity_id, scope_hops, as_of=as_of)
+        subgraph, _ = traversed.for_hops(max_hops, conn=conn)
+        rel_subgraph, rel_edges = traversed.for_hops(relationship_hops, conn=conn)
+        scope_subgraph, _ = traversed.for_hops(scope_hops, conn=conn)
+        cycle = compute_cycle_through_account(
+            conn,
+            account_id,
+            max_hops=relationship_hops,
+            as_of=as_of,
+            subgraph=rel_subgraph,
+            edge_rows=rel_edges,
+        )
+        chain = compute_outbound_chain_depth(
+            conn,
+            account_id,
+            max_hops=relationship_hops,
+            as_of=as_of,
+            subgraph=rel_subgraph,
+            edge_rows=rel_edges,
+        )
+    return GraphAgentExecutionResult(
+        subgraph=subgraph,
+        cycle=cycle,
+        chain=chain,
+        scope_subgraph=scope_subgraph,
     )
-    chain = compute_outbound_chain_depth(
-        engine, account_id, max_hops=relationship_hops, as_of=as_of
-    )
-    return GraphAgentExecutionResult(subgraph=subgraph, cycle=cycle, chain=chain)
 
 
 def run_graph_agent(
@@ -121,4 +144,5 @@ def run_graph_agent(
         result=exec_result.subgraph,
         cycle_result=exec_result.cycle,
         chain_result=exec_result.chain,
+        scope_subgraph=exec_result.scope_subgraph,
     )

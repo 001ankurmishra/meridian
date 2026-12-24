@@ -13,7 +13,7 @@ import uuid
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, cast
+from typing import Any, Sequence, cast
 
 import networkx as nx  # type: ignore[import-untyped]
 from sqlalchemy import Connection, Engine, text
@@ -44,6 +44,60 @@ class SubgraphResult:
     node_entity_ids: tuple[uuid.UUID, ...]
     relationship_ids: tuple[uuid.UUID, ...]
     truncated: bool
+
+
+@dataclass(frozen=True)
+class TraversedSubgraph:
+    """Single bounded SQL walk reusable across hop limits and graph checks."""
+
+    start_entity_id: uuid.UUID
+    max_hops: int
+    node_layers: tuple[tuple[uuid.UUID, ...], ...]
+    node_truncated_at_hop: int | None
+    all_edges: tuple[tuple[uuid.UUID, uuid.UUID, uuid.UUID, str], ...]
+    edge_truncated: bool
+    _as_of: datetime | None = None
+
+    def for_hops(
+        self, hops: int, conn: Connection | None = None
+    ) -> tuple[SubgraphResult, tuple[tuple[uuid.UUID, uuid.UUID, uuid.UUID, str], ...]]:
+        """Slice this traversal to *hops* hops with exact truncation parity."""
+        if hops < 1:
+            raise InvalidGraphInputError(f"max_hops must be >= 1, got {hops}")
+        if hops > self.max_hops:
+            raise InvalidGraphInputError(
+                f"Requested hops ({hops}) exceeds traversed max_hops ({self.max_hops})"
+            )
+        visited: set[uuid.UUID] = set()
+        for layer in self.node_layers[: hops + 1]:
+            visited.update(layer)
+        truncated = (
+            self.node_truncated_at_hop is not None
+            and self.node_truncated_at_hop <= hops
+        )
+        edges = [e for e in self.all_edges if e[1] in visited and e[2] in visited]
+        if self.edge_truncated and hops < self.max_hops and conn is not None:
+            # Scope-level induced edge query hit MAX_SUBGRAPH_EDGES; recompute
+            # the induced edge set for this smaller hop slice so truncation is
+            # exact.
+            rows = _fetch_induced_edges(conn, visited, as_of=self._as_of)
+            edges = rows
+            if len(rows) >= MAX_SUBGRAPH_EDGES:
+                truncated = True
+        else:
+            if len(edges) >= MAX_SUBGRAPH_EDGES:
+                edges = edges[:MAX_SUBGRAPH_EDGES]
+                truncated = True
+            elif self.edge_truncated and hops == self.max_hops:
+                truncated = True
+        sg = SubgraphResult(
+            start_entity_id=self.start_entity_id,
+            max_hops=hops,
+            node_entity_ids=tuple(sorted(visited)),
+            relationship_ids=tuple(sorted(e[0] for e in edges)),
+            truncated=truncated,
+        )
+        return sg, tuple(edges)
 
 
 @dataclass(frozen=True)
@@ -174,6 +228,129 @@ def get_entity_id_for_account(
     return entity_id
 
 
+def _fetch_frontier_edges(
+    conn: Connection,
+    frontier: set[uuid.UUID],
+    *,
+    as_of: datetime | None = None,
+) -> Sequence[Any]:
+    """Fetch incident edge endpoints for a BFS frontier (both directions)."""
+    if not frontier:
+        return ()
+    return conn.execute(
+        text(
+            "SELECT relationship_id, source_entity_id, target_entity_id "
+            "FROM graph_relationships "
+            "WHERE (source_entity_id = ANY(:frontier) "
+            "       OR target_entity_id = ANY(:frontier)) "
+            "  AND (CAST(:as_of AS timestamptz) IS NULL "
+            "       OR first_observed_at IS NULL "
+            "       OR first_observed_at <= CAST(:as_of AS timestamptz)) "
+            "ORDER BY relationship_id"
+        ),
+        {"frontier": list(frontier), "as_of": as_of},
+    ).fetchall()
+
+
+def _fetch_induced_edges(
+    conn: Connection,
+    visited: set[uuid.UUID],
+    *,
+    as_of: datetime | None = None,
+) -> list[tuple[uuid.UUID, uuid.UUID, uuid.UUID, str]]:
+    """Fetch directed edges among *visited* nodes, capped at MAX_SUBGRAPH_EDGES."""
+    if not visited:
+        return []
+    rows = conn.execute(
+        text(
+            "SELECT relationship_id, source_entity_id, target_entity_id, "
+            "relationship_type "
+            "FROM graph_relationships "
+            "WHERE source_entity_id = ANY(:visited) "
+            "  AND target_entity_id = ANY(:visited) "
+            "  AND (CAST(:as_of AS timestamptz) IS NULL "
+            "       OR first_observed_at IS NULL "
+            "       OR first_observed_at <= CAST(:as_of AS timestamptz)) "
+            "ORDER BY relationship_id "
+            "LIMIT :edge_limit"
+        ),
+        {
+            "visited": list(visited),
+            "as_of": as_of,
+            "edge_limit": MAX_SUBGRAPH_EDGES,
+        },
+    ).fetchall()
+    return [(r[0], r[1], r[2], r[3]) for r in rows]
+
+
+def traverse_bounded_subgraph(
+    engine: Engine | Connection,
+    start_entity_id: uuid.UUID,
+    max_hops: int,
+    *,
+    as_of: datetime | None = None,
+) -> TraversedSubgraph:
+    """Bounded layer-by-layer indexed SQL BFS walk around *start_entity_id*.
+
+    Never loads the full ``graph_relationships`` table.  Matches the undirected
+    reachability, ``as_of`` filtering (retaining ``first_observed_at IS NULL``),
+    and ``MAX_SUBGRAPH_NODES`` / ``MAX_SUBGRAPH_EDGES`` truncation semantics of
+    the original in-memory implementation.
+    """
+    start_entity_id = _validate_uuid(start_entity_id, "start_entity_id")
+    if max_hops < 1:
+        raise InvalidGraphInputError(f"max_hops must be >= 1, got {max_hops}")
+
+    ctx = nullcontext(engine) if isinstance(engine, Connection) else engine.connect()
+    with ctx as conn:
+        if not _entity_exists(conn, start_entity_id):
+            raise EntityNotFoundError(f"Entity {start_entity_id} does not exist.")
+
+        visited: set[uuid.UUID] = {start_entity_id}
+        current_layer: set[uuid.UUID] = {start_entity_id}
+        layers: list[tuple[uuid.UUID, ...]] = [(start_entity_id,)]
+        node_truncated_at_hop: int | None = None
+
+        for hop in range(1, max_hops + 1):
+            if not current_layer:
+                break
+            frontier_rows = _fetch_frontier_edges(conn, current_layer, as_of=as_of)
+            next_layer: list[uuid.UUID] = []
+            seen_next: set[uuid.UUID] = set()
+            for row in frontier_rows:
+                src: uuid.UUID = row[1]
+                tgt: uuid.UUID = row[2]
+                for endpoint in (src, tgt):
+                    if endpoint in visited or endpoint in seen_next:
+                        continue
+                    seen_next.add(endpoint)
+                    visited.add(endpoint)
+                    next_layer.append(endpoint)
+                    if len(visited) >= MAX_SUBGRAPH_NODES:
+                        node_truncated_at_hop = hop
+                        break
+                if node_truncated_at_hop is not None:
+                    break
+            if next_layer:
+                layers.append(tuple(next_layer))
+            if node_truncated_at_hop is not None:
+                break
+            current_layer = set(next_layer)
+
+        edge_rows = _fetch_induced_edges(conn, visited, as_of=as_of)
+        edge_truncated = len(edge_rows) >= MAX_SUBGRAPH_EDGES
+
+    return TraversedSubgraph(
+        start_entity_id=start_entity_id,
+        max_hops=max_hops,
+        node_layers=tuple(layers),
+        node_truncated_at_hop=node_truncated_at_hop,
+        all_edges=tuple(edge_rows),
+        edge_truncated=edge_truncated,
+        _as_of=as_of,
+    )
+
+
 def get_bounded_subgraph(
     engine: Engine | Connection,
     start_entity_id: uuid.UUID,
@@ -183,15 +360,12 @@ def get_bounded_subgraph(
 ) -> SubgraphResult:
     """Return the bounded-depth subgraph around *start_entity_id*.
 
-    Builds an in-memory ``networkx.MultiDiGraph`` from all
-    ``graph_relationships`` rows.  Uses the **undirected** view
-    (``G.to_undirected()``) to determine reachability within
-    *max_hops* hops (since subgraph retrieval is about surrounding
-    context in either direction).  Collects the ``relationship_id``
-    values of edges among the visited nodes from the **original**
-    directed graph so that edge direction is preserved in the result.
+    Uses a bounded layer-by-layer SQL BFS walk (never loading the full
+    ``graph_relationships`` table).  Reachability is undirected within
+    *max_hops* hops; returned ``relationship_ids`` preserve directed edges
+    among the visited nodes.
 
-    If the visited node or edge count exceeds
+    If the visited node or edge count reaches
     ``MAX_SUBGRAPH_NODES`` / ``MAX_SUBGRAPH_EDGES``, the traversal
     stops early and ``truncated`` is set to ``True``.
 
@@ -204,78 +378,11 @@ def get_bounded_subgraph(
         EntityNotFoundError: if *start_entity_id* doesn't exist in
             the ``entities`` table.
     """
-    start_entity_id = _validate_uuid(start_entity_id, "start_entity_id")
-    if max_hops < 1:
-        raise InvalidGraphInputError(
-            f"max_hops must be >= 1, got {max_hops}"
-        )
-
-    ctx = nullcontext(engine) if isinstance(engine, Connection) else engine.connect()
-    with ctx as conn:
-        if not _entity_exists(conn, start_entity_id):
-            raise EntityNotFoundError(
-                f"Entity {start_entity_id} does not exist."
-            )
-
-        g = _build_digraph(conn, as_of=as_of)
-
-    # If the start node has no edges at all it won't be in the graph,
-    # but it is a valid entity.  Return it alone.
-    if start_entity_id not in g:
-        return SubgraphResult(
-            start_entity_id=start_entity_id,
-            max_hops=max_hops,
-            node_entity_ids=(start_entity_id,),
-            relationship_ids=(),
-            truncated=False,
-        )
-
-    # Undirected view for reachability — traverses edges in both
-    # directions to capture surrounding context.
-    undirected = g.to_undirected()
-
-    # Bounded BFS from start_entity_id, respecting MAX_SUBGRAPH_NODES.
-    visited: set[uuid.UUID] = set()
-    truncated = False
-    current_layer: set[uuid.UUID] = {start_entity_id}
-    visited.add(start_entity_id)
-
-    for _hop in range(max_hops):
-        next_layer: set[uuid.UUID] = set()
-        for node in current_layer:
-            for neighbour in undirected.neighbors(node):
-                if neighbour not in visited:
-                    visited.add(neighbour)
-                    next_layer.add(neighbour)
-                    if len(visited) >= MAX_SUBGRAPH_NODES:
-                        truncated = True
-                        break
-            if truncated:
-                break
-        if truncated:
-            break
-        current_layer = next_layer
-        if not current_layer:
-            break
-
-    # Collect directed edges among visited nodes from the ORIGINAL
-    # directed graph (preserving source/target direction).
-    relationship_ids: list[uuid.UUID] = []
-    for u, v, data in g.edges(data=True):
-        if u in visited and v in visited:
-            rel_id: uuid.UUID = data["relationship_id"]
-            relationship_ids.append(rel_id)
-            if len(relationship_ids) >= MAX_SUBGRAPH_EDGES:
-                truncated = True
-                break
-
-    return SubgraphResult(
-        start_entity_id=start_entity_id,
-        max_hops=max_hops,
-        node_entity_ids=tuple(sorted(visited)),
-        relationship_ids=tuple(sorted(relationship_ids)),
-        truncated=truncated,
+    traversed = traverse_bounded_subgraph(
+        engine, start_entity_id, max_hops, as_of=as_of
     )
+    sg, _ = traversed.for_hops(max_hops)
+    return sg
 
 
 def find_simple_paths(
@@ -386,13 +493,17 @@ def capture_graph_scope(
     relationship_hops: int,
     as_of: datetime | None = None,
     extra_relationship_ids: tuple[uuid.UUID, ...] = (),
+    subgraph: SubgraphResult | None = None,
 ) -> dict[str, Any]:
     """Capture bounded graph scope and mapped/unmapped TRANSACTED_WITH edges."""
     scope_hops = max(max_hops, relationship_hops, 1)
     ctx = nullcontext(engine) if isinstance(engine, Connection) else engine.connect()
     with ctx as conn:
-        start_entity_id = get_entity_id_for_account(conn, source_account_id)
-        sg = get_bounded_subgraph(conn, start_entity_id, scope_hops, as_of=as_of)
+        if subgraph is not None:
+            sg = subgraph
+        else:
+            start_entity_id = get_entity_id_for_account(conn, source_account_id)
+            sg = get_bounded_subgraph(conn, start_entity_id, scope_hops, as_of=as_of)
 
         reachable_accounts: set[str] = {str(source_account_id)}
         if sg.node_entity_ids:
