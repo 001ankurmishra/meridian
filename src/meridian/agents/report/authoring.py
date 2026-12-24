@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Report authoring layer."""
 
 import uuid
@@ -197,12 +198,17 @@ def build_authoring_drafts(outcome: InvestigationOutcome) -> AuthoringDrafts:
         derived_signal = (
             f"The recorded amount is {dev_str} times the mean amount ({avg_str} {currency}) "  # noqa: E501
             f"of {result.historical_transaction_count} outgoing transaction(s) from the "  # noqa: E501
-            "customer's accounts in the 90 days before this transaction."
+            f"customer's accounts in the {result.history_days} days before this transaction."
         )
         interpretation = (
             "This describes relative size only. No validated threshold defines an "
             "unusual deviation (PROTOTYPE), so no conclusion about the activity is drawn."  # noqa: E501
         )
+        if result.internal_transfer_count > 0:
+            interpretation += (
+                f" Includes {result.internal_transfer_count} internal transfer(s) "
+                "between the customer's own accounts."
+            )
 
         findings.append(
             FindingDraft(
@@ -248,6 +254,15 @@ def build_authoring_drafts(outcome: InvestigationOutcome) -> AuthoringDrafts:
             f"from the customer's accounts occurred in the {v_result.window_hours}-hour window "  # noqa: E501
             f"ending at the alerted transaction."
         )
+        if len(v_result.currencies) > 1:
+            observed_fact += (
+                f" Includes mixed currencies: {', '.join(v_result.currencies)}."
+            )
+        if v_result.internal_transfer_count > 0:
+            observed_fact += (
+                f" Includes {v_result.internal_transfer_count} internal transfer(s) "
+                "between the customer's own accounts."
+            )
         interpretation = (
             "This is a descriptive, deterministic count. No validated threshold "
             "is being applied (PROTOTYPE), and this does not represent a conclusion "

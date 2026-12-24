@@ -61,43 +61,67 @@ Key rule: **LLM output is never trusted as an authorization signal.** An agent r
 
 ## 3. Authorization Model
 
-Case search uses a read-only POST to keep the name in the request body. The gateway requires the configured Origin and encrypted session. FastAPI filters analyst assignments before pagination. Hidden and absent cases both produce empty matches. The response is private and uncached.
+### Bank membership and data access
 
-The [route permissions](../src/meridian/identity/access.py) and [decision checks](../src/meridian/review/decisions.py) control access.
+T03/T04 enforce the active verified employee's central directory membership
+on every authenticated application request. The role is Investigator. Case
+search, history, intake, execution, reports, evidence, audit, drafts and
+optional evidence-gated review decisions are shared within a bank.
+An unknown or foreign case ID yields the same unavailable-record response.
+An authenticated bank context supplies all data engines; client-supplied
+bank labels and IDs have no routing authority. Integration identities are
+registered in the directory and cannot use the employee routes.
 
-| Role | Report, draft and audit | Intake and investigation | Decisions subject to state and evidence checks |
-|---|---|---|---|
-| analyst | Assigned cases | Investigate assigned cases | Approve, reject or escalate eligible assigned cases. Request more information in OPEN or IN_REVIEW |
-| senior_analyst | All | Create and investigate | Approve, reject or escalate eligible cases |
-| compliance_manager | All | Neither | Approve or reject escalated cases only |
-| admin | All | Neither | None |
+Bank-specific PostgreSQL runtime users have the existing least-privilege
+application grants inside their database, no access to other bank databases,
+no superuser, role creation, database creation, replication or bypass-RLS
+privilege. The directory runtime role cannot connect to the bank databases.
+Maintenance credentials stay out of the application environment.
+Separate bank and directory URLs are configured server-side. PostgreSQL
+roles do not control employee application permissions; membership does.
 
-Enforced server-side on every case-mutating endpoint; the UI hiding a control is not a substitute for server-side enforcement.
+### Employee authentication
 
-**Implementation status:** Task 20 (ADR-0007) implemented a DEMO grade authentication model using opaque bearer tokens (server-side SHA-256 hash storage in `api_tokens`). The acting user is derived from the validated token on all protected case routes (`POST /cases`, `POST /cases/search`, `POST /cases/{id}/investigate`, `GET /cases/{id}/report`, `POST /cases/{id}/decision`, `GET /cases/{id}/audit-trail`, and `GET /cases/{case_id}/investigations/{run_id}/copilot-draft`). Case visibility rules (e.g., 404 Not Found for unassigned analysts) are enforced server-side.
+- A bank operator must approve a membership before enrollment. A 24-hour,
+  one-time invitation is delivered to that work email through SSL SMTP
+  (local fixture invitations are simulated). Enrollment requires the
+  invitation and TOTP confirmation. Passwords use salted scrypt with
+  N=32768, r=8, p=3. Earlier local verifier hashes are upgraded after successful MFA. MFA setup keys are Fernet-encrypted at rest.
+  Time-based codes are single-use with a one-step clock window. Five
+  failed attempts lock the identified password account for 15 minutes.
+- Bank SSO uses per-bank configured OIDC providers and the authorization-code
+  flow with PKCE. State is bound to the browser and consumed once. The
+  backend validates discovery issuer, RS256 signature against issuer keys,
+  audience, expiry and nonce. Only a bank-preapproved, immutable issuer and
+  subject binding can resolve employee membership. TLS is required outside
+  the explicit loopback test provider.
+- Directory sessions are random opaque tokens, stored as SHA-256 hashes,
+  expire in 30 minutes and are rechecked together with active membership on
+  each request. Sign-out revokes the backend session. Deactivation prevents
+  both password and SSO sign-ins, revokes existing sessions and disables the
+  bank-local user. The central update closes access even if the subsequent
+  bank-local update fails.
+- The directory records enrollment, issued/revoked sessions and privileged
+  lifecycle events with individual identity IDs and database principals.
+  Its runtime role can insert audit events only. Investigation creation,
+  run admission and optional human decisions record the individual employee
+  inside the bank's append-only audit table.
 
-**Explicit Limitations:** This is not production IAM. There is no login rate limiting, no account lockout, no refresh token rotation, and no TLS applied locally. The `/health` endpoint remains unauthenticated and uses only the application database role.
+The [route permissions](../src/meridian/identity/access.py) and
+[decision checks](../src/meridian/review/decisions.py) enforce the single role
+and retain the state, evidence and atomic audit requirements for review.
 
+The legacy single-bank development deployment still supports the original
+opaque token CLI for synthetic regression. It has read-only access to
+bank-local `users` and `api_tokens`; privileged issuance and revocation
+remain maintenance actions. Its sign-out clears the browser cookie.
 
-Phase B identity controls:
-- Runtime uses only `APP_DATABASE_URL`; it has SELECT-only access to `users` and
-  `api_tokens`. `DATABASE_URL` is migration-only; API startup does not require it.
-- Provision/revoke/deactivate with `PYTHONPATH=src uv run --frozen --no-sync python
-  -m meridian.identity.cli` using an explicitly exported `MAINTENANCE_DATABASE_URL`.
-  Subcommands: `issue EMAIL --ttl HOURS`, `revoke TOKEN_ID`, `revoke-all EMAIL`,
-  `deactivate EMAIL`. Supply privileged credentials through the local environment,
-  never chat, source code or a runtime container. Issuance displays the bearer
-  secret once; use a private terminal. Maximum TTL is 168 hours.
-- Issuance, revocation and deactivation record atomic audit events without token
-  secrets, hashes, labels or email addresses. The authenticated maintenance actor
-  is the database session principal; this does not identify an individual human
-  sharing that database credential.
-- `users.is_active` defaults true for existing identities. Deactivation atomically
-  revokes tokens, rejects subsequent issuance and denies verification. Issuance
-  serializes against deactivation on the user row. No self-service reactivation
-  or new assignment workflow is introduced; ADR-0007's assignment deferral stays.
-- Case and decision bodies reject extra fields, including supplied actor identity.
-  Human decisions retain their existing RBAC and atomic case-update/audit behavior.
+The local demo is a development deployment. Live Entra configuration and SMTP
+delivery require bank-controlled services; test provider and fixture
+invitations verified the workflows locally. Deployment-wide throttling,
+credential recovery, enterprise secret rotation and identity-provider policy
+enforcement require operational integration. The public health route checks
+the configured runtime directory or single-bank development connection.
 
 ---
 
@@ -224,10 +248,83 @@ Under [ADR-0003](decisions/0003-llm-provider-abstraction.md), only the optional 
 
 ## Browser session boundary
 
-[ADR-0013](decisions/0013-investigation-workspace.md) extends the browser rules in ADR-0007. Enter the token only on the local sign-in page. The client clears the field and submits it once in an Authorization header. Never store the bearer in browser storage, URLs, logs, public environment variables, fixtures or bundles. Exclude login from screenshots, traces and network recordings.
+The browser obtains the server-side session through password/MFA or the OIDC callback. The legacy development token path uses an Authorization header. Never store the bearer in browser storage, URLs, logs, public environment variables, fixtures or bundles. Exclude login from screenshots, traces and network recordings.
 
 - **Secrets.** Generate a separate 32-byte key using `openssl rand -hex 32`. Only the frontend server receives MERIDIAN_SESSION_KEY. Only the app receives LLM_API_KEY. Keep private configuration out of Git and both image contexts. Do not share resolved Compose configuration.
 - **Cookie.** The [gateway](../frontend/src/lib/gateway.ts) uses an encrypted, host-only HttpOnly session cookie scoped to /api, SameSite Strict, Secure outside local HTTP loopback. The encrypted content expires in 30 minutes. Use the exact MERIDIAN_WEB_ORIGIN, including the port. The default is http://127.0.0.1:3000. Do not expose this local stack publicly.
 - **Request checks.** Writes require the configured Origin. The server limits methods and destinations, validates IDs, rejects redirects and disables caching. Backend checks still run on each request. A hidden button supplies no authorization.
-- **Sign-out.** Clearing the cookie drops local access. The backend token remains valid until expiry, revocation or deactivation. For suspected compromise, revoke the token using its ID and rotate any exposed session key. A stolen cookie remains replayable until invalidated. Same-origin script execution and privileged host access are outside this protection.
+- **Sign-out.** Bank-mode sign-out calls the backend to revoke the central session and clears the cookie. Legacy development tokens remain valid until expiry, maintenance revocation or deactivation. For suspected compromise revoke the credential and rotate any exposed session key. A stolen cookie remains replayable until invalidated. Same-origin script execution and privileged host access are outside this protection.
 - **Sensitive output.** Treat technical details as sensitive synthetic records. Display safe status guidance and X-Request-ID. Never attach cookies, Authorization headers, secrets or raw request dumps to issue reports.
+
+
+## Bank file intake boundary (T05/T06)
+
+The internal import routes require an authenticated, active Investigator in
+a verified BankContext. No request field selects a database or employee.
+A staged upload is accessible only to its uploader, and completed history,
+templates and case provenance are bank-local. The Next.js gateway permits
+only the fixed import paths and methods, bounds request sizes, preserves
+the configured Origin check and forwards the existing encrypted session.
+
+The app validates source data before invoking the fixed PostgreSQL intake
+insert function; the direct source and graph grants from the preceding
+migration remain read-only. The function uses a fixed search path, fully
+qualified table names and no dynamic SQL. Its execute grant is limited to
+the app role; existing source rows cannot be updated or deleted through it.
+The record registry and bank-scoped transaction lock enforce replay and
+conflict handling. Mapping versions and source occurrences are append-only.
+The validation receipt is bound to the staged upload and employee. A changed
+mapping or bank state requires revalidation before commit.
+
+CSV and XLSX parsing is bounded in bytes, expanded XLSX size, rows, columns,
+and cells. Formula cells, macros and external XLSX links are rejected.
+The app retains original source row values, filenames, digests and canonical
+records locally. No raw import data is logged or sent to an AI provider.
+Synthetic files only. Staged abandoned uploads are retained in this prototype;
+a deployment retention and purge policy remains required.
+
+The [mapping assistant](../src/meridian/intake/mapping.py) implements the
+same Provider protocol and restricted Groq transport and rolling quota as
+drafts. The external request contains identifier-like field names, record type
+and canonical field names/required markers only. Header text is untrusted and
+is delimited as data. Each suggestion is validated against the exact listed
+source and canonical fields, with one-to-one mapping. Model failures fall
+back to deterministic and manual mapping. AI cannot supply row values, write
+records, approve mappings or change investigation state. The default mock
+does not use the network. No live model request is needed for verification.
+
+## T07/T08 machine credentials and outbound bank APIs
+
+The machine bearer is generated from 32 random bytes, is shown once to a verified bank employee and stored only as a SHA-256 digest in the directory. Scopes govern submit, read and investigate. Credential creation and rotation are attributed to the employee; rotation and revocation invalidate the old credential for subsequent requests. Bank-local activities and central credential lifecycle records appear in the workspace. Machine credentials cannot authorize employee routes, including human decisions. The application derives the BankContext from credentials independently of headers and request fields. The Next.js gateway exposes only the allowlisted employee management paths.
+
+The connector's separately issued outbound bearer secret is encrypted using the application-held Fernet key. The settings route returns only a secret-presence boolean and nonsecret configuration. HTTPS exact origins are operator-approved per bank, with an explicit isolated loopback development allowlist. The connector checks the configured origin on each outbound request, rejects userinfo, query strings, fragments and prohibited DNS resolutions, pins the connection to the validated address, verifies TLS against the approved hostname and never follows redirects. The HTTP client does not use environment proxy settings. Response size, record count, request body size and transient retry counts are bounded. Errors and activity records omit credentials. Connector configuration errors, schema changes, conflicts and ordinary transport failures lead to recorded limits and available-evidence analysis. Keep the encryption key and API tokens out of code, Compose configs, transcripts and logs.
+
+Independent two-bank and transport verification is documented in [the demo guide](TWO_BANK_DEMO.md#t07--external-bank-integration-api). The controls are intended for the synthetic demo. Production certificate operations, distributed rate limits, enterprise credential provisioning/expiration, long-running network quotas and deployment-level outbound firewall rules require separate operational design.
+
+
+## T09/T10 bank configuration and worker security
+
+Settings, policy uploads, activation and notifications require a verified bank employee. The server resolves database access from membership; neither policy nor job requests accept a bank selector. Policy uploads are bounded, synthetic-only and ingested by a constrained PostgreSQL function with immutable chunk hashes. Existing public policy approval checks for model drafts remain enforced; bank-uploaded policy text is not automatically approved for an external provider. Bank-local screening source selections must correspond to loaded versions, with the legacy synthetic default retained. Configuration activation and policy changes record employee audit events.
+
+Job admission persists the verified bank and initiating identity, and the worker independently checks their association against the directory while connecting to the bank-specific runtime pool. Case locking and the partial unique queue index prevent duplicate admitted jobs. Session advisory locks and attempt fencing prevent stale claims from committing a new result after recovery. Status queries, report history and notification read receipts are bank-scoped. Machine status queries require read scope and explicit follow-ups require investigate scope. Failure text is limited to safe codes. Worker processing runs the deterministic modules and, when a hosted provider is configured and bank-authorized, sends only the narrow `meridian-hosted-extractive-v2` projection (never policy text, beneficiary age, or watchlist entries) using provider settings passed to `worker` in `docker-compose.banks.yml`. In mock mode (`LLM_PROVIDER=mock`), no external model call is made.
+
+
+## V1.1 controls and remaining pilot gates
+
+Administrative writes require separate bank-approved grants in the directory (`manage_credentials`, `manage_connectors`, `manage_rules`, `manage_policies`). The Investigator role continues to access ordinary cases. Verified synthetic administrators for the marked demo receive an explicit one-time bootstrap; maintenance can revoke their entitlement immediately. No four-eyes/dual-control approval exists yet (pilot requirement). Template approvals and connector tests are audited alongside configuration/policy changes (before/after values or SHA-256 hashes, no secrets); directory activity `details` are returned only to entitled admins.
+
+Machine credentials expire (30 days default, 1–90 days enforced server-side in `issue()`), remain hashed, record optional `label` (max 120 chars) and throttled `last_used_at` (updated at most once per 60s), and support bounded `overlap_minutes` (default `0`, max `60`, never extending the old expiry; `revoke()` immediately invalidates overlapping tokens). Deactivating a creator employee leaves active integration credentials working and prints a rotate/revoke warning in `scripts/bank-identity.py`; deactivating an integration identity rejects its token immediately (`401`). The worker fails queued jobs terminally (`AUTHORIZING_IDENTITY_INACTIVE` plus notification) if the submitting or `authorized_by` identity is inactive or unverified, while credential rotation or expiry alone does not abort accepted jobs.
+
+PostgreSQL fixed-window rate counters (fail-closed `503 DATABASE_ERROR` on storage failure; client-supplied IP headers untrusted) enforce: per-email-hash `login-email` (10/min, consumed before `scrypt`, identical `429` for known/unknown emails, reset on successful login, failures/lockouts audited via `email_sha256` without secrets), shared NAT IP ceilings (`auth`: 600/min excluding `/auth/logout`; `http`: 3000/min), employee (240/min), integration (120/min by `identity_id`), upload (12/min, max 25 unconfirmed staged batches per bank), `import-validate` (12/min), `import-confirm` (12/min), `policy-upload` (6/min), `connector-test` (12/min), and `hosted-ai` (50/day per bank). Every API `POST` route and Next.js gateway `POST` route enforces streaming body caps (7 MiB `/imports/upload`, 5 MiB `/v1/`, 512 KiB `/settings/policies`, 64 KiB all others). Uvicorn runs with `--no-proxy-headers` by default (`Dockerfile`, `scripts/verify-integration-browser.sh`); deployments behind a trusted reverse proxy must explicitly configure `--proxy-headers --forwarded-allow-ips=<CIDR>`. Known H06 limitations: targeted 5-failure account lockout can still temporarily lock out a known account, fixed windows permit up to 2× burst across boundaries, and the single-host SQLite `Quota` (`src/meridian/copilot/quota.py`) is not distributed across hosts.
+
+The tenant must be explicitly classified synthetic and hosted provider authorization must be granted before bank-mode model transmission. Both API and worker enforce the hosted gate. The deterministic report remains available upon advisory denial or failure.
+
+`MERIDIAN_CONNECTOR_KEYS` defines distinct bank key rings (active first). `docker-compose.banks.yml` now explicitly clears `MERIDIAN_CONNECTOR_KEY` (both live demo banks' stored ciphertexts decrypt solely with `MERIDIAN_CONNECTOR_KEYS`). Bank mode validates `DIRECTORY_DATABASE_URL`, `BANK_DATABASE_URLS`, `MERIDIAN_MFA_KEY`, and `MERIDIAN_CONNECTOR_KEYS` at API and worker startup without printing secret values. OIDC endpoints apply the same DNS/IP SSRF guard as bank connectors (rejecting private, link-local, metadata, and loopback targets outside `MERIDIAN_OIDC_LOCAL_TEST=1`). `harden_legacy_db_connect()` revokes `PUBLIC CONNECT` on `meridian_db` while preserving `meridian_app` and `meridian_loader`.
+
+**Documented H08 demo boundaries and production requirements:**
+- **Database TLS:** Local Compose Postgres runs with `ssl=off` and `listen_addresses=*` on a loopback-published port (`127.0.0.1:5432`). Production requires TLS-enabled Postgres (`ssl=on`, valid CA/server cert, `sslmode=verify-full` in all DSNs) and private network segmentation.
+- **Secret rotation:** `MERIDIAN_CONNECTOR_KEYS` supports zero-downtime `MultiFernet` ring rotation (prepend new key, re-save unchanged connectors to rewrap, remove old key). `MERIDIAN_MFA_KEY` is currently a single Fernet key (rotating requires re-encrypting `employee_credentials.mfa_secret` offline); `MERIDIAN_SESSION_KEY` is a single 32-byte hex key (rotating invalidates active browser cookies immediately); DB role passwords require coordinated `ALTER ROLE` and service restart. Managed KMS/vault and automated rotation remain external pilot requirements.
+- **Shared app/worker compromise boundary:** Both `app` and `worker` share `.env.banks` (all bank DSNs, `MERIDIAN_MFA_KEY`, and `MERIDIAN_CONNECTOR_KEYS`), and `worker`/`bank-api-a`/`bank-api-b` share `app`'s network namespace. Compromise of `app` or `worker` exposes all configured banks. Separate service principals, workloads, and clusters are external pilot requirements.
+- **Default development passwords:** `docker-compose.yml` falls back to hardcoded local defaults (`meridian_pass`, `meridian_app_pass`, `meridian_loader_pass`) when env vars are unset. Never deploy without overriding every password from a secret manager (and keep `MERIDIAN_DB_PASSWORD` out of runtime workloads).
+
+The marked demo's shared app/worker environment is still a single trust boundary and does not establish production service isolation. See [remediation verification and limitations](V1_1_REMEDIATION.md) for remaining vault, network, data lifecycle, restore and independent security requirements. `scripts/demo-retention.py` defaults to dry-run and limits cleanup to transient expired/abandoned artifacts. Historical evidence and audit records are excluded.

@@ -61,7 +61,11 @@ def test_parity(superuser_engine):
                 ):
                     assert (
                         velocity
-                        == compute_transaction_velocity(db, row[0]).transaction_count
+                        == getattr(
+                            compute_transaction_velocity(db, row[0]),
+                            "transaction_count",
+                            None,
+                        )
                     )
                     assert ratio == getattr(
                         compute_amount_deviation(db, row[0]), "deviation_multiple", None

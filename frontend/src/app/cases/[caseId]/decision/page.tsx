@@ -13,12 +13,8 @@ import {
 import { decide, report } from "@/features/actions";
 import { Findings, Recommendations } from "@/features/evidence";
 import { Report } from "@/lib/contracts";
-const actions: Record<string, string[]> = {
-  analyst: ["APPROVE", "REJECT", "ESCALATE", "REQUEST_MORE_INFO"],
-  senior_analyst: ["APPROVE", "REJECT", "ESCALATE"],
-  compliance_manager: ["APPROVE", "REJECT"],
-  admin: [],
-};
+const choices = ["APPROVE", "REJECT", "ESCALATE", "REQUEST_MORE_INFO"];
+
 function Summary({ id, data }: { id: string; data?: Report }) {
   const [value, setValue] = useState(data),
     [error, setError] = useState("");
@@ -112,13 +108,12 @@ function ConfirmDialog({
   );
 }
 export default function Decision() {
-  const { id, user, state, update } = useCase(),
+  const { id, state, update } = useCase(),
     [action, setAction] = useState(""),
     [reason, setReason] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
-  const choices = Object.hasOwn(actions, user.role) ? actions[user.role] : [];
   const required = ["REJECT", "REQUEST_MORE_INFO"].includes(action);
   async function submit() {
     setBusy(true);
@@ -159,30 +154,9 @@ export default function Decision() {
               New status · {state.decision.new_status}
             </Alert>
           )}
-          {!choices.length ? (
-            <Alert>
-              {user.role === "admin"
-                ? "Admins cannot decide."
-                : "Your role is not authorized to submit decisions."}
-            </Alert>
-          ) : (
-            <>
-              <p>
-                Approve and reject require a COMPLETE investigation and a valid
-                report with supported recommendations. Wait for active runs.
-                Triage depends on your role and case state.
-              </p>
-              {user.role === "analyst" && (
-                <Alert>
-                  Analyst actions require assignment. Assignment administration
-                  is unavailable in this demo.
-                </Alert>
-              )}
-              {user.role === "compliance_manager" && (
-                <Alert>
-                  Compliance managers can approve or reject ESCALATED cases.
-                </Alert>
-              )}
+          <>
+              <p>Approve and reject require a COMPLETE investigation with supported recommendations.
+                Wait for active investigations before recording a review decision.</p>
               <form
                 className="stack"
                 onSubmit={(e) => {
@@ -232,7 +206,6 @@ export default function Decision() {
                 {...{ dialog, id, action, reason, submit, busy }}
               />
             </>
-          )}
         </section>
       </div>
     </>

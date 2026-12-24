@@ -1,0 +1,44 @@
+{
+  "bank-a": {
+    "database": "meridian_demo_bank_a",
+    "role": "meridian_demo_bank_a_runtime",
+    "rolsuper": false,
+    "rolcreaterole": false,
+    "rolcreatedb": false,
+    "rolreplication": false,
+    "rolbypassrls": false,
+    "can_read_alembic_version": false,
+    "cross_database_connect_granted": {
+      "bank-b": false,
+      "directory": false
+    }
+  },
+  "bank-b": {
+    "database": "meridian_demo_bank_b",
+    "role": "meridian_demo_bank_b_runtime",
+    "rolsuper": false,
+    "rolcreaterole": false,
+    "rolcreatedb": false,
+    "rolreplication": false,
+    "rolbypassrls": false,
+    "can_read_alembic_version": false,
+    "cross_database_connect_granted": {
+      "bank-a": false,
+      "directory": false
+    }
+  },
+  "directory": {
+    "database": "meridian_demo_directory",
+    "role": "meridian_demo_directory_runtime",
+    "rolsuper": false,
+    "rolcreaterole": false,
+    "rolcreatedb": false,
+    "rolreplication": false,
+    "rolbypassrls": false,
+    "can_read_alembic_version": null,
+    "cross_database_connect_granted": {
+      "bank-a": false,
+      "bank-b": false
+    }
+  }
+}

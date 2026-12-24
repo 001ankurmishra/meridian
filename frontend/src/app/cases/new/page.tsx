@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -17,16 +17,29 @@ import {
   ErrorMessage,
 } from "@/components/ui";
 import { useCase } from "@/components/shell";
-import { seed } from "@/lib/contracts";
-import { create } from "@/features/actions";
+
+import { seed as legacySeed } from "@/lib/contracts";
+import { bankSeed, create } from "@/features/actions";
 export default function Intake() {
-  const { user, update, state, id } = useCase(),
-    router = useRouter();
+  const { user } = useCase();
+  const [fixture, setFixture] = useState<Awaited<ReturnType<typeof bankSeed>>>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!user.bank_id) return;
+    let active = true;
+    bankSeed(user.bank_id).then((data) => { if (active) setFixture(data); })
+      .catch((e) => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [user.bank_id]);
+  if (!user.bank_id) return <IntakeForm seed={legacySeed} legacy />;
+  if (!fixture && !error) return <Alert>Loading synthetic example…</Alert>;
+  return <IntakeForm seed={fixture ?? {customer_id: "", transaction_id: "", alert_type: "large_transaction", alert_reasons: {}}} />;
+}
+function IntakeForm({seed, legacy = false}: {seed: Awaited<ReturnType<typeof bankSeed>>; legacy?: boolean}) {
+  const { update, state, id } = useCase(), router = useRouter();
   const [transaction, setTransaction] = useState<string>(seed.transaction_id),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  if (user.role !== "senior_analyst")
-    return <Alert>Case creation requires a senior analyst token.</Alert>;
   if (state.receipt)
     return (
       <section className="card stack">
@@ -59,7 +72,7 @@ export default function Intake() {
             const form = new FormData(e.currentTarget);
             let reasons;
             try {
-              reasons = JSON.parse(String(form.get("reasons")));
+              reasons = legacy ? JSON.parse(String(form.get("reasons"))) : { reason: String(form.get("reasons")).trim() };
             } catch {
               return setError("Invalid JSON in Alert Reasons.");
             }
@@ -98,11 +111,12 @@ export default function Intake() {
             <Field label="Alert Type">
               <input name="type" defaultValue={seed.alert_type} />
             </Field>
-            <Field label="Alert Reasons (JSON)">
+            <Field label={legacy ? "Alert Reasons (JSON)" : "Alert reason"}>
               <textarea
                 name="reasons"
                 rows={3}
-                defaultValue={JSON.stringify(seed.alert_reasons, null, 2)}
+                defaultValue={legacy ? JSON.stringify(seed.alert_reasons, null, 2) : String(seed.alert_reasons.reason ?? "")}
+                required
               />
             </Field>
             <hr />
@@ -129,19 +143,20 @@ export default function Intake() {
         </form>
         <section className="card stack">
           <h2>Seeded example</h2>
+          {!legacy && <Link className="button" href="/imports">Import alert or supporting data</Link>}
           <p>The prefilled IDs require the synthetic seed data.</p>
           <dl>
             <dt>Customer</dt>
-            <dd>Rahul Sharma</dd>
+            <dd>{legacy ? "Rahul Sharma" : "Bank-local customer"}</dd>
             <dt>Transfer</dt>
-            <dd>INR 980,000 to Tech Solutions Inc.</dd>
+            <dd>{legacy ? "INR 980,000 to Tech Solutions Inc." : "Transaction linked to the fixture alert"}</dd>
           </dl>
           <hr />
           <h3>After creation</h3>
           <p>
-            Investigate and fetch the report. Review transaction velocity,
+            {legacy ? "Investigate and fetch the report." : "An investigation starts automatically. Follow its progress or return when notified."} Review transaction velocity,
             amount deviation, other evidence and screening before deciding.
-            Assignment and role permissions apply.
+            All verified investigators in your bank can view the investigation.
           </p>
         </section>
       </div>

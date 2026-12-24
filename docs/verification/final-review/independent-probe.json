@@ -1,0 +1,334 @@
+{
+  "alder": {
+    "historyDays": 90,
+    "velocityHours": 12,
+    "policyCount": 11,
+    "connector": "connection successful",
+    "badCsv": 422,
+    "foreignOrigin": 403,
+    "incoming": {
+      "caseId": "d89811c2-e871-4713-838c-e7d26a4b2381",
+      "reference": "REVIEW-INCOMING-97fb6a6d-5903-4c27-b196-4c50c193925d",
+      "customer": "Alder Synthetic Supplier",
+      "status": "COMPLETE",
+      "coverage": {
+        "scope": "customer outgoing transactions",
+        "complete": true,
+        "local_before": [
+          {
+            "source": "bank-a",
+            "records": 1,
+            "last_record": "2026-06-01 12:00:00+00:00",
+            "first_record": "2026-06-01 12:00:00+00:00"
+          },
+          {
+            "source": "connector:history",
+            "records": 3,
+            "last_record": "2026-05-31 12:00:00+00:00",
+            "first_record": "2026-05-31 12:00:00+00:00"
+          }
+        ],
+        "confirmed_end": "2026-06-15 12:00:00+00:00",
+        "requested_end": "2026-06-15 12:00:00+00:00",
+        "available_after": [
+          {
+            "source": "bank-a",
+            "records": 1,
+            "last_record": "2026-06-01 12:00:00+00:00",
+            "first_record": "2026-06-01 12:00:00+00:00"
+          },
+          {
+            "source": "connector:history",
+            "records": 3,
+            "last_record": "2026-05-31 12:00:00+00:00",
+            "first_record": "2026-05-31 12:00:00+00:00"
+          }
+        ],
+        "confirmed_start": "2026-03-17 12:00:00+00:00",
+        "requested_start": "2026-03-17 12:00:00+00:00",
+        "coverage_percent": 100,
+        "unconfirmed_ranges": []
+      },
+      "findings": [
+        {
+          "observed_fact": "Transaction 14444957-5d31-59b4-8f6d-82c3e3cd0fb4 from source account d1d856ae-4b27-50c3-b885-9d60ea8db0a7 has a recorded amount of 18000.00 USD.",
+          "derived_signal": "The recorded amount is 72 times the mean amount (250.00 USD) of 4 outgoing transaction(s) from the customer's accounts in the 90 days before this transaction.",
+          "evidence_ids": [
+            "536429e1-b78b-492f-b6ed-1ad97dc2cf76",
+            "1b7032a3-0cd9-479f-89c5-bd77ee7ac452",
+            "6417897e-4887-43f4-85d9-bf76b6445d8b",
+            "7a98da57-1498-4a8a-bcc5-925dc459b82d",
+            "fef2f87a-65d7-43c7-8fa7-6eb61440d3d9"
+          ]
+        },
+        {
+          "observed_fact": "Transaction velocity: 6 outgoing transaction(s) from the customer's accounts occurred in the 12-hour window ending at the alerted transaction.",
+          "derived_signal": null,
+          "evidence_ids": [
+            "701cd6c9-7e53-4dd8-a120-9ec9bb1aba6a",
+            "d6b894d5-fca3-43ed-8842-e8b3658e2bab",
+            "1b1fed6d-b99f-46bb-a979-4ef73d16255c",
+            "fcfe077c-6ae1-4136-9e43-367110b7d22c",
+            "1422cd7d-7aa2-4b04-851c-ed67050f4e39",
+            "c49ec9d5-848c-44b5-90e8-d9b9c928c6d0"
+          ]
+        },
+        {
+          "observed_fact": "Graph chain: a directed TRANSACTED_WITH outbound chain of depth 1 was found from the account.",
+          "derived_signal": "An outbound sequence of transactions extends from the account.",
+          "evidence_ids": [
+            "460d29bd-7eeb-44ae-b4a0-ca95b75c5176"
+          ]
+        },
+        {
+          "observed_fact": "Policy reference: retrieval for alert type 'large_transaction' returned 1 passage(s): Alder Harbor large transfer review (version 1, chunk 0, synthetic).",
+          "derived_signal": "Passages were ranked by combined lexical and vector retrieval; fusion scores range from 0.0328 to 0.0328.",
+          "evidence_ids": [
+            "5a46a0a6-a0c4-43c4-a270-24aab2a9f6cb"
+          ]
+        }
+      ],
+      "transactionRefs": [
+        {
+          "transaction_id": "5ea78014-2298-4932-9a82-62ef1b796c94",
+          "amount": "250.00",
+          "currency": "USD",
+          "source_account_id": "dd1788fd-0d30-41d4-8e44-7af909536c65",
+          "destination_account_id": "10ed1148-cfb4-5ea5-95b9-d0f3d65368f5"
+        },
+        {
+          "transaction_id": "c358af96-4960-4bce-b29f-05cc7ad58484",
+          "amount": "250.00",
+          "currency": "USD",
+          "source_account_id": "d1d856ae-4b27-50c3-b885-9d60ea8db0a7",
+          "destination_account_id": "10ed1148-cfb4-5ea5-95b9-d0f3d65368f5"
+        },
+        {
+          "transaction_id": "cecf9a46-91f9-4107-9427-b6fd02653e92",
+          "amount": "250.00",
+          "currency": "USD",
+          "source_account_id": "336670fa-6b85-4f57-9ff1-7875e1188f21",
+          "destination_account_id": "10ed1148-cfb4-5ea5-95b9-d0f3d65368f5"
+        },
+        {
+          "transaction_id": "3d3a5a8a-310d-51fb-9289-5dc41855ac34",
+          "amount": "250.00",
+          "currency": "USD",
+          "source_account_id": "d1d856ae-4b27-50c3-b885-9d60ea8db0a7",
+          "destination_account_id": "10ed1148-cfb4-5ea5-95b9-d0f3d65368f5"
+        },
+        {
+          "transaction_id": "14444957-5d31-59b4-8f6d-82c3e3cd0fb4",
+          "amount": "18000.00",
+          "currency": "USD",
+          "source_account_id": "d1d856ae-4b27-50c3-b885-9d60ea8db0a7",
+          "destination_account_id": "10ed1148-cfb4-5ea5-95b9-d0f3d65368f5"
+        },
+        {
+          "transaction_id": "4a9d84a2-5cae-4195-8199-2f29d306b33c",
+          "amount": "18000.00",
+          "currency": "USD",
+          "source_account_id": "336670fa-6b85-4f57-9ff1-7875e1188f21",
+          "destination_account_id": "10ed1148-cfb4-5ea5-95b9-d0f3d65368f5"
+        },
+        {
+          "transaction_id": "8060955a-0d20-4446-99ef-e0c49c6951aa",
+          "amount": "18000.00",
+          "currency": "USD",
+          "source_account_id": "4934c7ec-297e-4afd-9297-3b983246cb26",
+          "destination_account_id": "10ed1148-cfb4-5ea5-95b9-d0f3d65368f5"
+        },
+        {
+          "transaction_id": "9d9193dc-0f04-467f-ad51-ac76f1e27812",
+          "amount": "18000.00",
+          "currency": "USD",
+          "source_account_id": "d1d856ae-4b27-50c3-b885-9d60ea8db0a7",
+          "destination_account_id": "10ed1148-cfb4-5ea5-95b9-d0f3d65368f5"
+        },
+        {
+          "transaction_id": "b564a7fe-b127-44ab-8efe-d38228bbd616",
+          "amount": "18000.00",
+          "currency": "USD",
+          "source_account_id": "712ec6fd-ef45-44e6-9048-1b4f1a8c6d29",
+          "destination_account_id": "10ed1148-cfb4-5ea5-95b9-d0f3d65368f5"
+        },
+        {
+          "transaction_id": "d07c7be7-16ec-450f-a462-9e3c3e906ac0",
+          "amount": "18000.00",
+          "currency": "USD",
+          "source_account_id": "dd1788fd-0d30-41d4-8e44-7af909536c65",
+          "destination_account_id": "10ed1148-cfb4-5ea5-95b9-d0f3d65368f5"
+        }
+      ],
+      "unresolvedFindingReferences": [],
+      "narrative": "DRAFT"
+    },
+    "signedOutReport": 401
+  },
+  "birch": {
+    "historyDays": 180,
+    "velocityHours": 48,
+    "policyCount": 11,
+    "connector": "connection successful",
+    "badCsv": 422,
+    "foreignOrigin": 403,
+    "incoming": {
+      "caseId": "55fe1cfe-36aa-4716-8b11-9d0c8ec4aab7",
+      "reference": "REVIEW-INCOMING-0439a265-1908-40a1-8629-49d9b9ad8144",
+      "customer": "Birch Synthetic Contractor",
+      "status": "COMPLETE",
+      "coverage": {
+        "scope": "customer outgoing transactions",
+        "complete": true,
+        "local_before": [
+          {
+            "source": "bank-b",
+            "records": 1,
+            "last_record": "2026-06-01 12:00:00+00:00",
+            "first_record": "2026-06-01 12:00:00+00:00"
+          },
+          {
+            "source": "connector:history",
+            "records": 3,
+            "last_record": "2026-05-31 12:00:00+00:00",
+            "first_record": "2026-05-31 12:00:00+00:00"
+          }
+        ],
+        "confirmed_end": "2026-06-15 12:00:00+00:00",
+        "requested_end": "2026-06-15 12:00:00+00:00",
+        "available_after": [
+          {
+            "source": "bank-b",
+            "records": 1,
+            "last_record": "2026-06-01 12:00:00+00:00",
+            "first_record": "2026-06-01 12:00:00+00:00"
+          },
+          {
+            "source": "connector:history",
+            "records": 3,
+            "last_record": "2026-05-31 12:00:00+00:00",
+            "first_record": "2026-05-31 12:00:00+00:00"
+          }
+        ],
+        "confirmed_start": "2025-12-17 12:00:00+00:00",
+        "requested_start": "2025-12-17 12:00:00+00:00",
+        "coverage_percent": 100,
+        "unconfirmed_ranges": []
+      },
+      "findings": [
+        {
+          "observed_fact": "Transaction f85f85f9-af00-5c1a-ab2d-f4353fb3d789 from source account 7811c688-4778-5670-ab7a-01dbf1ca04ca has a recorded amount of 67000.00 EUR.",
+          "derived_signal": "The recorded amount is 74.44444444444444444444444444 times the mean amount (900.00 EUR) of 4 outgoing transaction(s) from the customer's accounts in the 180 days before this transaction.",
+          "evidence_ids": [
+            "10b26e2c-8f52-47c8-8d52-cceb7df732eb",
+            "db541bec-4fe8-43bd-a02e-98876274a7be",
+            "1f33bb81-371d-4420-8053-e98fb9ab9e3f",
+            "fdcc12b4-e500-4acc-a030-6933be6912bc",
+            "112c1b70-e806-4413-8e68-8afa010ba8f8"
+          ]
+        },
+        {
+          "observed_fact": "Transaction velocity: 6 outgoing transaction(s) from the customer's accounts occurred in the 48-hour window ending at the alerted transaction.",
+          "derived_signal": null,
+          "evidence_ids": [
+            "7ac98b33-bbee-49aa-a8f5-f39c6a27fa64",
+            "85426e64-b752-4243-9351-7fe3562c09ae",
+            "77be3d6f-a1c1-43f1-82a6-5ca6641b2f16",
+            "b06de9bf-73ac-4969-bcc7-b053a598bfaf",
+            "2467b5f3-4bd4-4974-9fcc-1f9f40de1253",
+            "2a508c39-930a-4ebf-be66-55b60476a08d"
+          ]
+        },
+        {
+          "observed_fact": "Graph chain: a directed TRANSACTED_WITH outbound chain of depth 1 was found from the account.",
+          "derived_signal": "An outbound sequence of transactions extends from the account.",
+          "evidence_ids": [
+            "b50baa59-637b-421a-85eb-c06c4a0f2829"
+          ]
+        },
+        {
+          "observed_fact": "Policy reference: retrieval for alert type 'large_transaction' returned 1 passage(s): Birch Valley large transfer review (version 1, chunk 0, synthetic).",
+          "derived_signal": "Passages were ranked by combined lexical and vector retrieval; fusion scores range from 0.0328 to 0.0328.",
+          "evidence_ids": [
+            "7f296f20-495e-4d1b-81ae-c5bd5b3e9220"
+          ]
+        }
+      ],
+      "transactionRefs": [
+        {
+          "transaction_id": "3acf905d-9eee-4100-916f-22ac9bcc5b1e",
+          "amount": "900.00",
+          "currency": "EUR",
+          "source_account_id": "7081b31d-35ee-46a2-b302-6ae43c4a8692",
+          "destination_account_id": "a58f2b90-0ef0-5e04-8aff-d6699bcdb7d3"
+        },
+        {
+          "transaction_id": "dd7d55f2-20b4-4cb8-8111-07386cb992d7",
+          "amount": "900.00",
+          "currency": "EUR",
+          "source_account_id": "7811c688-4778-5670-ab7a-01dbf1ca04ca",
+          "destination_account_id": "a58f2b90-0ef0-5e04-8aff-d6699bcdb7d3"
+        },
+        {
+          "transaction_id": "fb882adf-7046-4557-bade-362dd7bbc8bb",
+          "amount": "900.00",
+          "currency": "EUR",
+          "source_account_id": "47634576-7cb7-4b73-ada3-6f1456e7d2e8",
+          "destination_account_id": "a58f2b90-0ef0-5e04-8aff-d6699bcdb7d3"
+        },
+        {
+          "transaction_id": "69dd2ac0-ebcd-5321-96a8-aa527f2c9d45",
+          "amount": "900.00",
+          "currency": "EUR",
+          "source_account_id": "7811c688-4778-5670-ab7a-01dbf1ca04ca",
+          "destination_account_id": "a58f2b90-0ef0-5e04-8aff-d6699bcdb7d3"
+        },
+        {
+          "transaction_id": "089071e3-4fc3-48a4-a3e2-8fcc1788f489",
+          "amount": "67000.00",
+          "currency": "EUR",
+          "source_account_id": "43fc9cc2-4dbd-42cb-94af-e8406ec92672",
+          "destination_account_id": "a58f2b90-0ef0-5e04-8aff-d6699bcdb7d3"
+        },
+        {
+          "transaction_id": "13c96cff-b39b-4d66-b2ee-a0b6b97297e8",
+          "amount": "67000.00",
+          "currency": "EUR",
+          "source_account_id": "585c0bd7-a7f6-420c-a3d4-dfca521353bd",
+          "destination_account_id": "a58f2b90-0ef0-5e04-8aff-d6699bcdb7d3"
+        },
+        {
+          "transaction_id": "c125bdca-049a-417b-bd4f-b0378a5bebce",
+          "amount": "67000.00",
+          "currency": "EUR",
+          "source_account_id": "47634576-7cb7-4b73-ada3-6f1456e7d2e8",
+          "destination_account_id": "a58f2b90-0ef0-5e04-8aff-d6699bcdb7d3"
+        },
+        {
+          "transaction_id": "dcdc359a-2f94-4997-95d4-9357091bbd19",
+          "amount": "67000.00",
+          "currency": "EUR",
+          "source_account_id": "7081b31d-35ee-46a2-b302-6ae43c4a8692",
+          "destination_account_id": "a58f2b90-0ef0-5e04-8aff-d6699bcdb7d3"
+        },
+        {
+          "transaction_id": "edf012ce-3976-43bd-b346-821d2e4703a6",
+          "amount": "67000.00",
+          "currency": "EUR",
+          "source_account_id": "7811c688-4778-5670-ab7a-01dbf1ca04ca",
+          "destination_account_id": "a58f2b90-0ef0-5e04-8aff-d6699bcdb7d3"
+        },
+        {
+          "transaction_id": "f85f85f9-af00-5c1a-ab2d-f4353fb3d789",
+          "amount": "67000.00",
+          "currency": "EUR",
+          "source_account_id": "7811c688-4778-5670-ab7a-01dbf1ca04ca",
+          "destination_account_id": "a58f2b90-0ef0-5e04-8aff-d6699bcdb7d3"
+        }
+      ],
+      "unresolvedFindingReferences": [],
+      "narrative": "DRAFT"
+    },
+    "signedOutReport": 401
+  }
+}

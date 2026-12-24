@@ -1,3 +1,5 @@
+# ruff: noqa: E501
+
 """Authenticated read-only copilot draft endpoint."""
 
 import json
@@ -5,6 +7,7 @@ import logging
 import os
 import uuid
 from dataclasses import replace
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -13,11 +16,13 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Engine, text
 
 from meridian.api.cases import get_engine
+from meridian.audit.audit_events import record_audit_event
 from meridian.copilot.drafts import (
     Draft,
     MockProvider,
     generate_draft,
     load_package,
+    load_verified_package,
 )
 from meridian.identity.access import (
     VIEW_REPORT_ROLES,
@@ -25,6 +30,7 @@ from meridian.identity.access import (
     enforce_route_role,
 )
 from meridian.identity.authentication import bearer_scheme, get_current_user
+from meridian.identity.provider_authorization import hosted_authorized
 from meridian.identity.tokens import TokenInfo
 
 logger = logging.getLogger("meridian")
@@ -87,9 +93,26 @@ async def get_copilot_draft(
             detail=f"Investigation run {run_id} is not in a final state.",
         )
 
+    if current_user.bank:
+        with engine.connect() as conn:
+            saved = conn.scalar(
+                text("""
+                SELECT result FROM investigation_narratives
+                WHERE investigation_run_id=:id
+                ORDER BY attempt DESC LIMIT 1
+            """),
+                {"id": run_id},
+            )
+        if saved is not None:
+            return {key: value for key, value in saved.items() if key != "provider"}
+
     token_str = credentials.credentials if credentials else ""
     try:
-        package = load_package(engine, token_str, case_id, run_id)
+        package = (
+            load_verified_package(current_user, case_id, run_id)
+            if current_user.bank
+            else load_package(engine, token_str, case_id, run_id)
+        )
     except Exception:
         logger.error(
             json.dumps(
@@ -108,11 +131,56 @@ async def get_copilot_draft(
     if os.getenv("LLM_PROVIDER", "mock") == "mock":
         result = await generate_draft(package, MockProvider())
     else:
+        if not hosted_authorized(
+            current_user.bank.bank_id if current_user.bank else None
+        ):
+            return CopilotDraftResponse(
+                case_id=case_id,
+                run_id=run_id,
+                status="UNAVAILABLE",
+                reason="PROVIDER_NOT_AUTHORIZED_OR_LIMITED",
+                authoritative=False,
+                package_hash=package.package_hash,
+                prompt_version="meridian-extractive-draft-v1",
+                model_identifier="unidentified",
+                limitations=["Review the deterministic report and coverage."],
+            )
         from meridian.copilot.hosted import VERSION, HostedProvider, project
 
         local_limitations = package.limitations
         package = project(package)
         provider = HostedProvider(package)
+        auth_basis = (
+            "bank_governance:synthetic_demo+groq"
+            if current_user.bank
+            else "legacy_env:MERIDIAN_LEGACY_HOSTED_SYNTHETIC_APPROVED"
+        )
+        try:
+            with engine.begin() as conn:
+                record_audit_event(
+                    conn,
+                    case_id=case_id,
+                    investigation_run_id=run_id,
+                    actor_type="human",
+                    actor_id=str(current_user.user_id),
+                    action="HOSTED_PROVIDER_REQUESTED",
+                    input_summary={
+                        "category": "draft",
+                        "payload_sha256": package.package_hash,
+                        "counts": {"passages": len(package.passages)},
+                        "authorization": auth_basis,
+                    },
+                    output_summary={
+                        "provider": "groq",
+                        "model_identifier": provider.model_identifier,
+                    },
+                    occurred_at=datetime.now(timezone.utc),
+                )
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Provider audit unavailable; request was not sent.",
+            ) from exc
         result = replace(
             await generate_draft(package, provider, 16),
             prompt_version=VERSION,

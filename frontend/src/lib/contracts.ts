@@ -9,8 +9,10 @@ export const seed = {
   alert_reasons: { reason: "High value transfer to new beneficiary" },
   transaction_id: "beafcbac-3048-5134-ae01-fd7585a5ef49",
 };
-export const creation = z.object({ case_id: id, alert_id: id });
-export const investigation = z.object({ status: str });
+export const creation = z.object({ case_id: id, alert_id: id, job_id: id.nullish() });
+export const investigation = z.object({ status: str, job_id: id.nullish() });
+export const jobSchema = z.object({job_id: id, case_id: id, status: str, stage: str, attempt_count: z.number(), configuration_id: id, failure_code: str.nullable(), run_id: id.nullable(), created_at: date, started_at: date.nullable(), completed_at: date.nullable(), evidence_completeness_status: str.nullish(), coverage_complete: z.boolean().nullish(), coverage_status: str.nullish(), customer_name: str.nullish(), external_alert_ref: str.nullish(), alert_type: str.nullish(), raised_at: str.nullish(), run_number: z.number().nullish(), run_count: z.number().nullish()});
+export type Job = z.infer<typeof jobSchema>;
 export const decision = z.object({
   case_id: id,
   previous_status: str,
@@ -18,6 +20,22 @@ export const decision = z.object({
   audit_event_id: id,
   decided_at: date,
 });
+export const CASE_STATUSES = [
+  "OPEN",
+  "IN_REVIEW",
+  "ESCALATED",
+  "CLOSED_APPROVED",
+  "CLOSED_REJECTED",
+  "CLOSED_MORE_INFO",
+] as const;
+export const EVIDENCE_STATUSES = [
+  "COMPLETE",
+  "INCOMPLETE_INSUFFICIENT_EVIDENCE",
+  "FAILED",
+  "IN_PROGRESS",
+  "NOT_RUN",
+] as const;
+export const HISTORY_SORTS = ["newest", "oldest", "customer"] as const;
 export const complete = "COMPLETE",
   incomplete = "INCOMPLETE_INSUFFICIENT_EVIDENCE";
 export function eligible(status: string) {
@@ -50,7 +68,21 @@ type Screening = {
   matching_rule_id: string | null;
   normalization_version: string | null;
 };
+const graphScopeSchema = z.looseObject({
+  subject_account_id: str.optional(),
+  max_hops: z.number().optional(),
+  relationship_hops: z.number().optional(),
+  scope_hops: z.number().optional(),
+  graph_as_of: str.nullable().optional(),
+  truncated: z.boolean().optional(),
+  reachable_account_ids: z.array(str).optional(),
+  pinned_transaction_ids: z.array(str).optional(),
+  unmapped_relationship_ids: z.array(str).optional(),
+});
+const contextSchema = z.looseObject({ snapshot_version: z.number().optional(), captured_at: str.optional(), graph_scope: graphScopeSchema.nullish(), source_manifest: json.array().optional(), alert: json, transactions: json.array(), relationships: json.array(), audit: json, checks: json.array() });
 export interface Report {
+  report_context?: z.infer<typeof contextSchema> | null;
+  narrative?: Draft | null;
   case_id: string;
   investigation_run_id: string;
   customer_name: string;
@@ -75,14 +107,21 @@ export interface Report {
     methodology: string;
   }[];
   watchlist_screening: Screening;
+  policy_citations?: {evidence_id: string; chunk_id: string; chunk_index: number; document_id: string; title: string; version: string; source_url_or_ref: string | null}[] | null;
+  configuration?: { configuration_id: string; version: number; parameters: Record<string, unknown> } | null;
+  policy_versions?: {document_id: string; title: string; version: string; source_url_or_ref: string | null}[] | null;
+  subject_integrity_issue?: {warning: string; original_status: string} | null;
+  evidence_integrity_issue?: {warning: string; original_status: string} | null;
+  stale_source_notice?: {stale: boolean; warning: string; corrections: Record<string, unknown>[]} | null;
+  coverage?: {subject?: {direction: string; customer_id: string | null; transaction_id: string | null}; check_outcomes?: Record<string, string>; coverage_status?: string; supplementary_warnings?: string[]; limitations: string[]; skipped_checks: string[]; transaction_available: boolean; history: Record<string, unknown> | null; events: Record<string, unknown>[] } | null;
 }
-const evidence = z.object({
+const evidence = z.looseObject({
   evidence_id: id,
   evidence_type: str,
   reference_table: str,
   reference_id: id,
 });
-const finding = z.object({
+const finding = z.looseObject({
   finding_id: id,
   confidence: str,
   evidence_ids: id.array(),
@@ -98,6 +137,8 @@ const screening = z.object({
   normalization_version: str.nullable(),
 });
 export const reportSchema: z.ZodType<Report> = z.object({
+  report_context: contextSchema.nullish(),
+  narrative: z.lazy(() => draftSchema).nullish(),
   case_id: id,
   investigation_run_id: id,
   customer_name: str,
@@ -105,6 +146,13 @@ export const reportSchema: z.ZodType<Report> = z.object({
   human_review_required: z.literal(true),
   risk_level: str,
   evidence_completeness_status: str,
+  policy_citations: z.array(z.object({evidence_id:id, chunk_id:id, chunk_index:z.number(), document_id:id, title:str, version:str, source_url_or_ref:str.nullable()})).nullish(),
+  configuration: z.object({configuration_id: id, version: z.number(), parameters: json}).nullish(),
+  policy_versions: z.array(z.object({document_id: id, title: str, version: str, source_url_or_ref: str.nullable()})).nullish(),
+  evidence_integrity_issue: z.looseObject({warning: str, original_status: str}).nullable().optional(),
+  subject_integrity_issue: z.looseObject({warning: str, original_status: str}).nullable().optional(),
+  stale_source_notice: z.looseObject({stale: z.boolean(), warning: str, corrections: json.array()}).nullable().optional(),
+  coverage: z.looseObject({ subject: z.looseObject({direction: str, customer_id: z.uuid().nullable(), transaction_id: z.uuid().nullable()}).optional(), check_outcomes: z.record(str,str).optional(), coverage_status: str.optional(), supplementary_warnings: str.array().optional(), limitations: str.array(), skipped_checks: str.array(), transaction_available: z.boolean(), history: z.record(str, z.unknown()).nullable(), events: z.record(str, z.unknown()).array() }).nullable().optional(),
   summary: str,
   confidence_text: str,
   findings: finding
@@ -116,7 +164,7 @@ export const reportSchema: z.ZodType<Report> = z.object({
     .array(),
   evidence: evidence.array(),
   applicable_policies: evidence.array(),
-  recommendations: z.object({ text: str }).array(),
+  recommendations: z.looseObject({ text: str }).array(),
   risk_signals: z
     .object({
       signal_type: str,

@@ -19,12 +19,11 @@ from tests.test_human_decisions import _seed_case, _seed_user
 
 @pytest.fixture
 def decision_case(superuser_engine, request):
-    role = request.param
-    actor = _seed_user(superuser_engine, "analyst" if role == "unassigned" else role)
-    status = "ESCALATED" if role == "compliance_manager" else "OPEN"
-    case = _seed_case(superuser_engine, status, actor if role == "analyst" else None)
+    status = request.param
+    actor = _seed_user(superuser_engine, "investigator")
+    case = _seed_case(superuser_engine, status)
     try:
-        yield case, actor, role, status
+        yield case, actor, status
     finally:
         with superuser_engine.begin() as conn:
             alert = conn.execute(
@@ -50,7 +49,7 @@ def decision_case(superuser_engine, request):
 
 @pytest.mark.parametrize(
     "decision_case",
-    ["analyst", "senior_analyst", "compliance_manager", "admin", "unassigned"],
+    ["OPEN", "IN_REVIEW", "ESCALATED", "CLOSED_MORE_INFO"],
     indirect=True,
 )
 @pytest.mark.parametrize(
@@ -63,7 +62,7 @@ def decision_case(superuser_engine, request):
 def test_decision_state_role_matrix(
     decision_case, superuser_engine, app_role_engine, state, action
 ):
-    case, actor, role, initial = decision_case
+    case, actor, initial = decision_case
     run = None
     if state == "COMPLETE":
         run = seed_supported_report(superuser_engine, case)
@@ -78,15 +77,16 @@ def test_decision_state_role_matrix(
                 ),
                 {"r": run, "c": case, "s": state},
             )
-    authorized = (
-        role == "analyst"
-        or (role == "senior_analyst" and action != "REQUEST_MORE_INFO")
-        or (role == "compliance_manager" and action in {"APPROVE", "REJECT"})
-    )
+    allowed = action in {
+        "OPEN": {"APPROVE", "REJECT", "ESCALATE", "REQUEST_MORE_INFO"},
+        "IN_REVIEW": {"APPROVE", "REJECT", "ESCALATE", "REQUEST_MORE_INFO"},
+        "ESCALATED": {"APPROVE", "REJECT"},
+        "CLOSED_MORE_INFO": {"APPROVE", "REJECT", "ESCALATE"},
+    }[initial]
     eligible = state != "IN_PROGRESS" and (
         action not in {"APPROVE", "REJECT"} or state == "COMPLETE"
     )
-    if authorized and eligible:
+    if allowed and eligible:
         result = record_human_decision(
             app_role_engine, case, actor, action, "Synthetic review"
         )
@@ -104,14 +104,14 @@ def test_decision_state_role_matrix(
         assert not trail.audit_events
 
 
-@pytest.mark.parametrize("decision_case", ["senior_analyst"], indirect=True)
+@pytest.mark.parametrize("decision_case", ["OPEN"], indirect=True)
 @pytest.mark.parametrize(
     "damage", ["missing_source", "missing_recommendation", "missing_findings"]
 )
 def test_complete_status_does_not_bypass_report_integrity(
     decision_case, superuser_engine, app_role_engine, damage
 ):
-    case, actor, _, _ = decision_case
+    case, actor, _ = decision_case
     run = seed_supported_report(superuser_engine, case)
     with superuser_engine.begin() as conn:
         if damage == "missing_source":
@@ -138,13 +138,13 @@ def test_complete_status_does_not_bypass_report_integrity(
     assert not trail.audit_events
 
 
-@pytest.mark.parametrize("decision_case", ["senior_analyst"], indirect=True)
+@pytest.mark.parametrize("decision_case", ["OPEN"], indirect=True)
 def test_decision_and_start_share_case_lock(
     decision_case, superuser_engine, app_role_engine, monkeypatch
 ):
     from meridian.review import decisions
 
-    case, actor, _, _ = decision_case
+    case, actor, _ = decision_case
     entered, release, attempted = Event(), Event(), Event()
     original = decisions.record_audit_event
 

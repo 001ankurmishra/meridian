@@ -15,6 +15,12 @@ dependencies = [
     "sentence-transformers>=6.0.1",
     "pgvector>=0.5.0",
     "requests>=2.31.0",
+    "pyjwt[crypto]>=2.10.1",
+    "pyotp>=2.9.0",
+    "openpyxl>=3.1.5",
+    "defusedxml>=0.7.1",
+    "pycountry>=24.6.1",
+    "httpx>=0.27.0",
 ]
 
 [dependency-groups]
@@ -24,7 +30,7 @@ dev = [
     "httpx>=0.27.0",
     "mypy>=1.10.0",
     "pip-audit>=2.7.3",
-    "pypdf==6.21.4",
+    "pypdf>=7.2.0",
     "pytest>=8.2.0",
     "pytest-asyncio>=0.23.6",
     "ruff>=0.4.4",
@@ -33,6 +39,7 @@ dev = [
 [tool.ruff]
 line-length = 88
 target-version = "py311"
+extend-exclude = ["docs/verification/final-review"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I"]
@@ -40,6 +47,8 @@ ignore = []
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
+testpaths = ["tests"]
+norecursedirs = ["scratch", "frontend", ".venv"]
 
 [tool.mypy]
 python_version = "3.11"

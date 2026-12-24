@@ -10,7 +10,7 @@ import { CaseId, Empty, ErrorMessage, Loading, StatusBadge } from "./ui";
 const resultSchema = z.object({
   matches: z.array(
     z.object({
-      customer_id: z.uuid(),
+      customer_id: z.uuid().nullable(),
       customer_name: z.string(),
       case_id: z.uuid(),
       case_status: z.string(),
@@ -53,9 +53,10 @@ export function CaseSearch({ clearMessage }: { clearMessage: () => void }) {
   }
   const groups = new Map<string, Results["matches"]>();
   for (const match of results?.matches ?? []) {
-    const group = groups.get(match.customer_id) ?? [];
+    const groupKey = match.customer_id ?? match.case_id;
+    const group = groups.get(groupKey) ?? [];
     group.push(match);
-    groups.set(match.customer_id, group);
+    groups.set(groupKey, group);
   }
   return (
     <>
@@ -130,7 +131,7 @@ export function CaseSearch({ clearMessage }: { clearMessage: () => void }) {
               <div>
                 <h3>{rows[0].customer_name}</h3>
                 <span>
-                  Customer ID · <code>{customerId}</code>
+                  Customer ID · <code>{rows[0].customer_id ?? "Unavailable"}</code>
                 </span>
               </div>
               {rows.map((row) => (

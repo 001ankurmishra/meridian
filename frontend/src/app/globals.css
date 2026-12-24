@@ -160,6 +160,33 @@ label {
   font-weight: 550;
   font-size: 13px;
 }
+label:has(> input[type="checkbox"]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  cursor: pointer;
+}
+label > input[type="checkbox"] {
+  width: auto;
+  flex: none;
+  margin: 0;
+}
+.history-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+.history-filters .history-search {
+  flex: 1 1 280px;
+  min-width: min(100%, 280px);
+}
+.history-filters label:not(.history-search) {
+  flex: 0 1 200px;
+  min-width: min(100%, 150px);
+}
 label small {
   font-weight: 400;
 }
@@ -321,7 +348,17 @@ footer {
   text-transform: capitalize;
   color: white;
 }
+.role > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.role small {
+  display: block;
+  margin-top: 3px;
+  text-transform: none;
+}
 .role b {
+  flex-shrink: 0;
   width: 30px;
   height: 30px;
   border-radius: 50%;
@@ -864,3 +901,16 @@ dialog.case-results {
 .case-results .search-row .button {
   margin-left: auto;
 }
+
+/* Bank import preview and validation lists scroll within the card. */
+.table-scroll { max-width: 100%; overflow-x: auto; }
+.import-records { max-height: 24rem; overflow-y: auto; }
+.table-scroll select { min-width: 12rem; }
+
+.network-list { display: grid; gap: 10px; }
+.network-edge { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; }
+.network-edge > span:first-child, .network-edge > span:last-child { padding: 12px; border: 1px solid #d5e0ed; border-radius: 6px; overflow-wrap: anywhere; }
+.network-edge small { display: block; }
+@media (max-width: 560px) { .network-edge { grid-template-columns: 1fr; gap: 6px; } }
+
+.dashboard-stats { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }

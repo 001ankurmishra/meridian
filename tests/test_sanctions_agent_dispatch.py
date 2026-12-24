@@ -323,10 +323,7 @@ def test_dispatch_abstention_watchlist_version_not_loaded(
         res = run_sanctions_agent(app_role_engine, inv_id, cid)
 
         assert res.result.outcome == ScreeningOutcome.NOT_PERFORMED
-        assert (
-            res.result.reason_code
-            == AbstentionReason.WATCHLIST_VERSION_NOT_LOADED
-        )
+        assert res.result.reason_code == AbstentionReason.WATCHLIST_VERSION_NOT_LOADED
         assert len(res.result.candidates) == 0
 
         # Status must be SUCCESS per ADR-0008 D8
@@ -359,10 +356,7 @@ def test_dispatch_abstention_precedence(
         res = run_sanctions_agent(app_role_engine, inv_id, cid)
 
         assert res.result.outcome == ScreeningOutcome.NOT_PERFORMED
-        assert (
-            res.result.reason_code
-            == AbstentionReason.WATCHLIST_VERSION_NOT_LOADED
-        )
+        assert res.result.reason_code == AbstentionReason.WATCHLIST_VERSION_NOT_LOADED
 
         with superuser_engine.connect() as conn:
             rows = conn.execute(
@@ -801,16 +795,25 @@ def test_dispatch_explicit_agent_run_id(
 
 
 def test_pinned_watchlist_constants_and_ast_guards() -> None:
-    """Ensure watchlist is pinned in code, without env lookups or dynamic parameters."""
+    """Preserve the default watchlist and require explicit keyword-only selection."""
     assert PINNED_WATCHLIST_NAME == "meridian_synthetic_watchlist"
     assert PINNED_WATCHLIST_VERSION == "v1"
 
-    # Signature must not accept watchlist name or version
+    # Bank settings can supply an approved loaded watchlist version.
     sig = inspect.signature(run_sanctions_agent)
     params = list(sig.parameters.keys())
-    assert "watchlist_name" not in params
-    assert "watchlist_version" not in params
-    assert params == ["engine", "investigation_run_id", "customer_id", "agent_run_id"]
+    assert params == [
+        "engine",
+        "investigation_run_id",
+        "customer_id",
+        "agent_run_id",
+        "watchlist_name",
+        "watchlist_version",
+    ]
+    assert sig.parameters["watchlist_name"].default == PINNED_WATCHLIST_NAME
+    assert sig.parameters["watchlist_version"].default == PINNED_WATCHLIST_VERSION
+    assert sig.parameters["watchlist_name"].kind == inspect.Parameter.KEYWORD_ONLY
+    assert sig.parameters["watchlist_version"].kind == inspect.Parameter.KEYWORD_ONLY
 
     # AST check: no os.environ or os.getenv in dispatch module
     dispatch_path = (

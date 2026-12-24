@@ -1,5 +1,5 @@
 import { test, expect, Page } from "@playwright/test";
-import { api, origin, login, createCase, auth, contracts } from "./helpers";
+import { api, login, createCase, auth, contracts } from "./helpers";
 import { auditSchema, decision } from "../src/lib/contracts";
 
 async function submit(page: Page, action: string) {
@@ -78,7 +78,7 @@ for (const withTransaction of [true, false])
       await expect(page.getByText(/PROTOTYPE —/)).toHaveCount(
         report.risk_signals.length ? 1 : 0,
       );
-      await page.getByRole("link", { name: "Human Decision" }).click();
+      await page.getByRole("link", { name: "Review decision" }).click();
       const result = await submit(page, "APPROVE");
       expect(result.status()).toBe(withTransaction ? 200 : 422);
       if (!withTransaction) {
@@ -103,31 +103,15 @@ for (const withTransaction of [true, false])
       ).toBe(report.investigation_run_id);
     },
   );
-for (const [role, action, expected] of [
-  ["analyst", "APPROVE", "CLOSED_APPROVED"],
-  ["analyst", "REJECT", "CLOSED_REJECTED"],
-  ["analyst", "REQUEST_MORE_INFO", "CLOSED_MORE_INFO"],
-  ["analyst", "ESCALATE", "ESCALATED"],
-  ["senior_analyst", "REJECT", "CLOSED_REJECTED"],
-  ["compliance_manager", "APPROVE", "CLOSED_APPROVED"],
-  ["compliance_manager", "REJECT", "CLOSED_REJECTED"],
+for (const [action, expected] of [
+  ["APPROVE", "CLOSED_APPROVED"],
+  ["REJECT", "CLOSED_REJECTED"],
+  ["REQUEST_MORE_INFO", "CLOSED_MORE_INFO"],
+  ["ESCALATE", "ESCALATED"],
 ])
-  test(role + " " + action, async ({ page }) => {
-    const id = await createCase(
-      page,
-      role === "analyst",
-      action !== "REQUEST_MORE_INFO",
-    );
-    if (role === "compliance_manager")
-      expect(
-        (
-          await page.request.post(api + "/" + id + "/decision", {
-            headers: auth(),
-            data: { action: "ESCALATE" },
-          })
-        ).status(),
-      ).toBe(200);
-    await login(page, role);
+  test("colleague " + action, async ({ page }) => {
+    const id = await createCase(page, action !== "REQUEST_MORE_INFO");
+    await login(page, "colleague");
     await page.goto("/cases/" + id + "/decision");
     const response = await submit(page, action);
     expect(response.status()).toBe(200);
@@ -150,18 +134,11 @@ for (const [role, action, expected] of [
       ),
     ).toBe(true);
   });
-test("admin read-only and server-side authorization", async ({ page }) => {
+test("unassigned colleague can read and review a case", async ({ page }) => {
   const id = await createCase(page);
-  await login(page, "admin");
+  await login(page, "colleague");
   await page.goto("/cases/" + id + "/decision");
-  await expect(page.getByText("Admins cannot decide.")).toBeVisible();
-  await expect(page.getByRole("combobox")).toHaveCount(0);
-  for (const path of ["decision", "investigate"]) {
-    const r = await page.request.post("/api/cases/" + id + "/" + path, {
-      headers: { Origin: origin },
-      data: { action: "APPROVE" },
-    });
-    expect(r.status()).toBe(403);
-    expect(r.headers()["x-request-id"]).toBeTruthy();
-  }
+  await expect(page.getByRole("combobox")).toBeVisible();
+  const response = await submit(page, "APPROVE");
+  expect(response.status()).toBe(200);
 });

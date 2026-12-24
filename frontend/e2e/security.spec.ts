@@ -5,7 +5,7 @@ test("session boundary, sign out, no bearer outside entry", async ({
   page,
   context,
 }) => {
-  const token = process.env.senior_analyst!;
+  const token = process.env.investigator!;
   let exposed = false;
   page.on("console", (msg) => {
     if (msg.text().includes(token)) exposed = true;
@@ -108,7 +108,7 @@ test("case isolation, failed retry, already investigated and generic 422", async
   page,
 }) => {
   await login(page);
-  const first = await createCase(page, false, false),
+  const first = await createCase(page, false),
     second = await createCase(page);
   await page.goto("/cases/" + first + "/investigation");
   await page.route(
@@ -137,13 +137,14 @@ test("case isolation, failed retry, already investigated and generic 422", async
 });
 test("test_decision_form_403_maps_to_clear_message", async ({ page }) => {
   const id = await createCase(page);
-  await login(page, "compliance_manager");
+  await login(page, "colleague");
   await page.goto("/cases/" + id + "/decision");
+  await page.route("**/api/cases/**/decision", (r) => r.fulfill({ status: 403, json: {}, headers: { "X-Request-ID": "test-denied" } }));
   await page.getByRole("combobox").selectOption("APPROVE");
   await page.getByText("Submit Decision").click();
   await page.getByText("Confirm decision").click();
   await expect(page.locator("form [role=alert]")).toContainText(
-    "HTTP 403 · Your role is not authorized for this action. Request ID:",
+    "HTTP 403 · You are not authorized for this action. Request ID:",
   );
 });
 test("test_decision_form_me_401_blocks_form", async ({ page }) => {
@@ -187,7 +188,7 @@ test("test_session_progress_reflects_only_performed_actions", async ({
 test("test_investigate_disables_button_and_isolates_per_case", async ({
   page,
 }) => {
-  const id = await createCase(page, false, false);
+  const id = await createCase(page, false);
   await login(page);
   await page.goto("/cases/" + id + "/investigation");
   const button = page.getByRole("button", { name: "Investigate", exact: true });
@@ -220,12 +221,12 @@ for (const [endpoint, step] of [
     if (endpoint === "copilot-draft") {
       await page.getByRole("link", { name: "Open report" }).click();
       await expect(
-        page.getByText("Rahul Sharma", { exact: true }),
+        page.getByRole("heading", { name: "Rahul Sharma", exact: true }),
       ).toBeVisible();
     }
   });
 }
-test("signing out clears case data before another role logs in", async ({
+test("signing out clears case data before another investigator logs in", async ({
   page,
 }) => {
   const id = await createCase(page);
@@ -236,15 +237,12 @@ test("signing out clears case data before another role logs in", async ({
     page.getByText("Customer KYC rating (source data)"),
   ).toBeVisible();
   await page.getByRole("button", { name: "Sign out" }).click();
-  await page.getByLabel("Login token").fill(process.env.analyst!);
+  await page.getByLabel("Login token").fill(process.env.colleague!);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByText(/No report loaded/)).toBeVisible();
   await expect(page.locator(".steps .done")).toHaveCount(0);
   await page.getByRole("button", { name: "Fetch Report" }).click();
-  await expect(page.getByText(/HTTP 404/)).toBeVisible();
-  await expect(page.getByText("Customer KYC rating (source data)")).toHaveCount(
-    0,
-  );
+  await expect(page.getByText("Customer KYC rating (source data)")).toBeVisible();
 });
 
 test("compact case labels copy and open the full UUID", async ({
@@ -254,7 +252,7 @@ test("compact case labels copy and open the full UUID", async ({
   await context.grantPermissions(["clipboard-read", "clipboard-write"], {
     origin,
   });
-  const id = await createCase(page, false, false);
+  const id = await createCase(page, false);
   const short = id.slice(0, 4) + "…" + id.slice(-4);
   await login(page);
   await page.goto("/overview?caseId=" + id);

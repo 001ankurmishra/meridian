@@ -17,6 +17,8 @@ from meridian.agents.transaction.beneficiary_age import (
     compute_beneficiary_age,
 )
 from meridian.agents.transaction.transaction_velocity import (
+    TransactionVelocityComputed,
+    TransactionVelocityUnknown,
     compute_transaction_velocity,
 )
 from meridian.fixtures.amount_deviation_baseline import (
@@ -113,7 +115,14 @@ def _evaluate_signal(
 
         elif signal_name == "transaction_velocity":
             result_vel = compute_transaction_velocity(engine, tx_id)
-            computed_val = Decimal(result_vel.transaction_count)
+            if isinstance(result_vel, TransactionVelocityComputed):
+                computed_val = Decimal(result_vel.transaction_count)
+            elif isinstance(result_vel, TransactionVelocityUnknown):
+                stats_by_scenario[group_key]["n_unknown"] += 1
+                unknown_reasons[result_vel.reason] += 1
+            else:
+                stats_by_scenario[group_key]["n_unknown"] += 1
+                unknown_reasons["unknown"] += 1
 
         elif signal_name == "beneficiary_age":
             result_age = compute_beneficiary_age(engine, tx_id)

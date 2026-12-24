@@ -21,12 +21,15 @@ import {
   ErrorMessage,
   Loading,
   Alert,
+  StatusBadge,
+  coverageLabel,
 } from "@/components/ui";
 import { request, identity } from "@/lib/client";
-import { eligible, seed } from "@/lib/contracts";
-import { create, investigate, report, generate } from "@/features/actions";
+import { eligible, jobSchema, complete, incomplete } from "@/lib/contracts";
+import { BankDashboard } from "@/features/dashboard";
+import { bankSeed, create, investigate, report, generate, history } from "@/features/actions";
 const stages = [
-  "Check senior access",
+  "Check employee access",
   "Create seeded case",
   "Investigate",
   "Fetch report",
@@ -61,16 +64,24 @@ function Guided() {
     setIndex(0);
     try {
       const me = await request("me", identity);
-      if (me.role !== "senior_analyst")
-        throw new Error("This demo flow requires a senior analyst token.");
       if (!active.current) return;
       setIndex(++step);
-      const { case_id: key, alert_id } = await create(seed);
+      const { case_id: key, alert_id } = await create(await bankSeed(me.bank_id));
       if (!active.current) return;
       update({ receipt: alert_id }, 0, key);
       window.history.replaceState(null, "", "/overview?caseId=" + key);
       setIndex(++step);
-      const { status } = await investigate(key);
+      const result = await investigate(key);
+      let status = result.status;
+      const job_id = result.job_id;
+      if (me.bank_id && job_id) {
+        while (active.current && ["QUEUED","RUNNING"].includes(status)) {
+          await new Promise(resolve => setTimeout(resolve, 1000));
+          status = (await request("jobs/" + job_id, jobSchema)).status;
+        }
+        if (status === "COMPLETED") status = complete;
+        if (status === "COMPLETED_WITH_MISSING_DATA") status = incomplete;
+      }
       if (!active.current) return;
       update(
         { status, locked: status !== "FAILED" },
@@ -121,9 +132,8 @@ function Guided() {
       <div>
         <h2>Create a case and prepare it for review</h2>
         <p>
-          Use the seeded transfer from Rahul Sharma to Tech Solutions Inc.
-          Meridian gathers evidence and assembles a report. You make the final
-          decision.
+          Use the seeded transfer for your workspace.
+          Meridian gathers evidence and assembles a report for review.
         </p>
       </div>
       <ol className="guide">
@@ -177,23 +187,22 @@ function Guided() {
   );
 }
 export default function Overview() {
-  const { id, user, state } = useCase();
-  const senior = user.role === "senior_analyst";
+  const { id, state, user } = useCase();
   return (
     <>
       <PageHeader
         title="Overview"
         text="Start an investigation or find a case by ID or customer name."
       >
-        {senior && (
-          <Link className="button" href="/cases/new">
+        {(          <Link className="button" href="/cases/new">
             <FilePlus2 />
             Case Intake
           </Link>
         )}
       </PageHeader>
-      <div className={senior ? "columns" : ""}>
-        {senior && <Guided />}
+      {user.bank_id && <BankDashboard />}
+      <div className="columns">
+        <Guided />
         <section className="card stack">
           <h2 className="line">
             <FolderOpen />
@@ -214,7 +223,7 @@ export default function Overview() {
                     <FileText />
                     Review report
                   </Link>
-                  {user.role !== "admin" && (
+                  {(
                     <Link
                       className="button"
                       href={"/cases/" + id + "/decision"}
@@ -232,12 +241,112 @@ export default function Overview() {
               <h3>No case selected</h3>
               <p>
                 Search by case ID or customer name in the top bar
-                {senior ? " or create a new case in Case Intake" : ""}.
+                 or create a new case in Case Intake.
               </p>
             </div>
           )}
         </section>
       </div>
+      <SharedHistory />
     </>
   );
+}
+
+function SharedHistory() {
+  const [rows, setRows] = useState<Awaited<ReturnType<typeof history>>>();
+  const [offset, setOffset] = useState(0);
+  const [query, setQuery] = useState("");
+  const [caseStatus, setCaseStatus] = useState("");
+  const [evidenceStatus, setEvidenceStatus] = useState("");
+  const [sort, setSort] = useState<"newest" | "oldest" | "customer">("newest");
+  const [error, setError] = useState("");
+  const { id } = useCase();
+  useEffect(() => {
+    let active = true;
+    history(offset, {
+      query,
+      status: caseStatus || undefined,
+      evidence_status: evidenceStatus || undefined,
+      sort,
+    }).then((data) => { if (active) setRows(data); })
+      .catch((e) => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [offset, id, query, caseStatus, evidenceStatus, sort]);
+  return <section className="card stack" id="history">
+    <h2>Shared investigation history</h2>
+    <div className="history-filters">
+      <label className="history-search">
+        Search cases
+        <input
+          type="search"
+          placeholder="Customer, alert ref, or case ID"
+          value={query}
+          onChange={(e) => { setQuery(e.target.value); setOffset(0); }}
+        />
+      </label>
+      <label>
+        Case status
+        <select value={caseStatus} onChange={(e) => { setCaseStatus(e.target.value); setOffset(0); }}>
+          <option value="">All statuses</option>
+          <option value="OPEN">Open</option>
+          <option value="IN_REVIEW">In review</option>
+          <option value="ESCALATED">Escalated</option>
+          <option value="CLOSED_APPROVED">Closed (Approved)</option>
+          <option value="CLOSED_REJECTED">Closed (Rejected)</option>
+          <option value="CLOSED_MORE_INFO">More information requested</option>
+        </select>
+      </label>
+      <label>
+        Evidence status
+        <select value={evidenceStatus} onChange={(e) => { setEvidenceStatus(e.target.value); setOffset(0); }}>
+          <option value="">All runs</option>
+          <option value="COMPLETE">Complete</option>
+          <option value="INCOMPLETE_INSUFFICIENT_EVIDENCE">Incomplete</option>
+          <option value="FAILED">Failed</option>
+          <option value="IN_PROGRESS">In progress</option>
+          <option value="NOT_RUN">Not run</option>
+        </select>
+      </label>
+      <label>
+        Sort by
+        <select value={sort} onChange={(e) => { setSort(e.target.value as "newest" | "oldest" | "customer"); setOffset(0); }}>
+          <option value="newest">Newest first</option>
+          <option value="oldest">Oldest first</option>
+          <option value="customer">Customer (A–Z)</option>
+        </select>
+      </label>
+    </div>
+    <ErrorMessage message={error} />
+    {!rows ? <Loading>Loading investigations…</Loading> : rows.matches.length ? <>
+      {rows.matches.map((item) => <div className="split" key={item.case_id}>
+        <div>
+          <strong>{item.customer_name}</strong>
+          {item.external_alert_ref ? <> · <span className="badge">{item.external_alert_ref}</span></> : null}
+          {(item.run_count ?? 0) > 1 ? <> · <span className="badge">{item.run_count} runs</span></> : null}
+          <br />
+          <small>
+            {item.alert_type ? `${item.alert_type.replaceAll("_", " ")} · ` : ""}
+            {item.raised_at ? `Alert ${new Date(item.raised_at).toLocaleString()} · ` : item.case_created_at ? `Opened ${new Date(item.case_created_at).toLocaleString()} · ` : ""}
+            {item.current_run_id ? `Run ${item.current_run_id.slice(0, 8)} · ` : "No run yet · "}
+            {coverageLabel(item.coverage_status, item.coverage_complete)}
+          </small>
+          <details>
+            <summary>Case ID</summary>
+            <code>{item.case_id}</code>
+            {item.current_run_id ? <> · Run <code>{item.current_run_id}</code></> : null}
+          </details>
+        </div>
+        <div className="line">
+          <StatusBadge value={item.evidence_completeness_status ?? "NOT_STARTED"} />
+          <span>{item.case_status}</span>
+          <Link className="button" href={"/cases/" + item.case_id + "/investigation"}>Open case</Link>
+          <Link className="button" href={"/cases/" + item.case_id + "/report"}>Report</Link>
+        </div>
+      </div>)}
+      <div className="line">
+        <button disabled={!offset} onClick={() => setOffset(Math.max(0, offset - 25))}>Previous</button>
+        <button disabled={rows.next_offset === null} onClick={() => setOffset(rows.next_offset ?? offset)}>Next</button>
+      </div>
+    </> : <p>No matching investigations found.</p>}
+  </section>;
 }

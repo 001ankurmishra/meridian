@@ -130,7 +130,11 @@ export function Field({
   );
 }
 export const labels: Record<string, string> = {
-  COMPLETE: "Complete",
+  COMPLETE: "Complete evidence",
+  COMPLETED: "Job finished",
+  COMPLETED_WITH_MISSING_DATA: "Job finished (missing data)",
+  QUEUED: "Queued",
+  RUNNING: "Running",
   INCOMPLETE_INSUFFICIENT_EVIDENCE: "Incomplete — insufficient evidence",
   FAILED: "Failed",
   IN_PROGRESS: "In progress",
@@ -140,16 +144,25 @@ export const labels: Record<string, string> = {
   ESCALATED: "Escalated",
   CLOSED_MORE_INFO: "More information requested",
 };
+export function coverageLabel(
+  status?: string | null,
+  complete?: boolean | null,
+): string {
+  if (status === "complete" || complete === true) return "Complete coverage";
+  if (status === "partial") return "Partial coverage";
+  if (status === "local_only_unattested") return "Local-only (unattested)";
+  return "Unavailable";
+}
 export function StatusBadge({ value }: { value: string }) {
   return (
     <span
       className={
         "badge " +
-        (value === "COMPLETE"
+        (["COMPLETE", "COMPLETED"].includes(value)
           ? "success"
           : value === "FAILED"
             ? "danger"
-            : value.startsWith("INCOMPLETE")
+            : (value.startsWith("INCOMPLETE") || value === "COMPLETED_WITH_MISSING_DATA")
               ? "warning"
               : "")
       }

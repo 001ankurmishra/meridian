@@ -1,5 +1,16 @@
 # Meridian AML investigation copilot
 
+
+## Packaged two-bank demo
+
+Launch the independent Alder Harbor and Birch Valley workspaces with Docker Desktop and `uv` installed. From this checkout run:
+
+```bash
+bash scripts/demo-up.sh
+```
+
+Open [Meridian](http://127.0.0.1:3000/overview). The helper builds, migrates, verifies and starts the database, backend, Next.js gateway, worker and both loopback synthetic bank APIs, provisions the fictional employees and configures the bank-specific connectors. It preserves existing investigations. The default narrative provider is mock. See the [two-bank demo instructions](docs/TWO_BANK_DEMO.md#t13--packaged-two-bank-demo) for sign-in, samples, API intake, reset, failure verification and limitations.
+
 ## Two-bank demo direction
 
 Start each new task from the consolidated two-bank demo plan and verify the current baseline in STATE.md. See the [project result and agreed scope](docs/RESULT.MD) and [prioritized tasks](docs/IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
@@ -19,17 +30,17 @@ LLM-generated final decision or composite risk score.
 
 ## System Architecture & Investigation Workflow
 
-Meridian strictly separates deterministic structured-data analysis from policy RAG retrieval, requiring authenticated human approval before any case can be closed:
+Meridian strictly separates deterministic structured-data analysis from policy RAG retrieval, with evidence-gated optional human review decisions:
 
 ```mermaid
 flowchart TD
     subgraph UI ["Human Investigator Interface"]
-        Investigator(["Human AML Investigator<br>(Senior Analyst / Analyst)"])
+        Investigator(["Verified bank Investigator"])
         Workspace["Next.js Investigation Workspace<br>(Non-Authoritative Drafts & Evidence Panels)"]
     end
 
     subgraph API ["FastAPI Modular Monolith"]
-        AuthBoundary["Auth & Visibility Boundary<br>(Bearer Token SHA-256 & Case RBAC)"]
+        AuthBoundary["Verified Membership & Session<br>(Password/MFA or bank OIDC)"]
 
         subgraph Orchestrator ["Investigation Pipeline"]
             TxAgent["TransactionAgent<br>(Deterministic SQL/Python Metrics)"]
@@ -44,7 +55,7 @@ flowchart TD
         AuditService["Audit Trail Service<br>(Append-Only Event Assembly)"]
     end
 
-    subgraph Storage ["PostgreSQL 16 + pgvector"]
+    subgraph Storage ["Selected bank PostgreSQL 16 + pgvector database"]
         DB_Relational[("Structured Tables<br>Customers, Accounts, Transactions")]
         DB_Graph[("Graph Adjacency<br>Relationship Edges")]
         DB_Vector[("Policy Vectors<br>BGE Embeddings & Chunks")]
@@ -54,7 +65,8 @@ flowchart TD
     Investigator -->|"Authenticate & Review"| Workspace
     Workspace -->|"Same-origin routes"| Gateway["Next.js session gateway"]
     Gateway -->|"Bearer token"| AuthBoundary
-    AuthBoundary --> Orchestrator
+    AuthBoundary --> Directory[("Central membership directory")]
+    AuthBoundary -->|"Scoped bank connection"| Orchestrator
 
     TxAgent -->|"Query Transactions"| DB_Relational
     GraphAgent -->|"Traverse Relationships"| DB_Graph
@@ -70,7 +82,7 @@ flowchart TD
     ReportAgent -->|"Persist Evidence & Report"| DB_Audit
 
     AuthBoundary -->|"Authorized human request"| DecisionEngine
-    DecisionEngine -->|"Enforce Role/State Gate & Log Event"| DB_Audit
+    DecisionEngine -->|"Enforce Investigator/State Gate & Log Event"| DB_Audit
     AuditService -->|"Reconstruct Lineage"| DB_Audit
     AuditService -->|"Return Audit Trail"| Gateway
 ```
@@ -83,7 +95,7 @@ flowchart TD
 | **[Defensible Claims Sheet](docs/portfolio/claims-sheet.md)** | Verified resume/interview claims, required qualifications, and explicit non-claims. |
 | **[Screenshot Capture Guide](docs/portfolio/screenshot-guide.md)** | Visual verification checklist and manual capture instructions for the running UI (screenshots pending capture). |
 | **[System Architecture](docs/ARCHITECTURE.md)** | Detailed agent contracts, tool permissions, and modular monolith design. |
-| **[Authentication & RBAC](docs/decisions/0007-authentication-model.md)** | Bearer token lifecycle, SHA-256 storage, and case visibility authorization model. |
+| **[Bank authentication and isolation](docs/SECURITY.md#3-authorization-model)** | Verified employee membership, scoped connections, password/MFA, OIDC and session lifecycle. |
 | **[Evaluation Protocol](docs/EVALUATION.md)** | Synthetic evaluation benchmarks, held-out test splits, and the uncalibrated cosine gate. |
 | **[Technical Closure & Verification](docs/ROADMAP.md)** | Phase 0–3 closure record, exact CI run metrics, and deferred items inventory. |
 
@@ -96,6 +108,10 @@ To opt in, remove the mock overrides from your shell and recreate the app with y
 The only approved base URL is `https://api.groq.com/openai/v1`. The default model is openai/gpt-oss-20b. The second candidate uses only an explicit `LLM_MODEL=openai/gpt-oss-120b` change after primary failure. See [ADR-0003](docs/decisions/0003-llm-provider-abstraction.md) and the [evaluation protocol](docs/evaluation/hosted/PROTOCOL.md).
 
 ## Local Docker demonstration
+
+For the bank-routed workspace, employee enrollment, password/MFA and SSO, follow the [two-bank demonstration](docs/TWO_BANK_DEMO.md). The commands below reproduce the original single-bank synthetic example using development tokens.
+
+T05/T06 add **Data imports** to the verified bank workspace. Use the fictional CSV/XLSX samples, review field mappings, validate records, confirm imports and open the resulting investigation cases. The [two-bank intake walkthrough](docs/TWO_BANK_DEMO.md#t06--file-import-and-mapping) contains repeatable launch and verification commands.
 
 Use Docker Compose with BuildKit, network access for the initial image/model download,
 and sufficient disk space for the locked Linux PyTorch dependencies. The app image
@@ -120,7 +136,7 @@ API documentation: http://127.0.0.1:8000/docs
 
 [Open Meridian](http://127.0.0.1:3000/overview) using the configured origin. Keep the same frontend key when restarting to retain valid sessions. You can set MERIDIAN_SESSION_KEY privately in the ignored .env file instead of exporting it. A missing or malformed key returns HTTP 503 on workspace API requests. Never use a public environment variable for this key.
 
-For an existing seeded installation, skip the loader. Rebuild the app and frontend, then start them with the session key set. If an older installation still has the retired UI container, stop that container separately. Preserve database and quota volumes.
+For an existing seeded installation, skip the loader. Rebuild the app and frontend, run `docker compose run --rm maintenance` to apply the current migrations, then start the services with the session key set. If an older installation still has the retired UI container, stop that container separately. Preserve database and quota volumes.
 
 `maintenance` runs migrations by default. Only that service receives privileged
 maintenance credentials; the API receives only the application-role URL, and the
@@ -144,7 +160,7 @@ docker compose run --rm maintenance python -m meridian.identity.cli revoke TOKEN
 
 Use the header to open a full case UUID or search by compact ID (first four characters, an ellipsis or three dots, then the last four). Enter all or part of a customer name and press Enter for case-insensitive matches. Customers with the same name appear separately by customer ID. Choose **Show more cases** after 25 matches. Only customers with accessible cases appear.
 
-After entering the token, use **Guided demo → Create case and investigate**. Choose **Open report** or **Generate draft**. Review the findings and evidence, then open **Human Decision**. The confirmation dialog shows the case, action and reason. Sign out when finished. The [session design](docs/decisions/0013-investigation-workspace.md) explains the difference between sign-out and token revocation. The detailed screens remain available. The seeded values are:
+After entering the token, use **Guided demo → Create case and investigate**. Choose **Open report** or **Generate draft**. Review the findings and evidence, then optionally open **Review decision**. The confirmation dialog shows the case, action and reason. Sign out when finished. The [session design](docs/decisions/0013-investigation-workspace.md) explains the difference between sign-out and token revocation. The detailed screens remain available. The seeded values are:
 
 - Customer ID: `04544721-686b-5e18-b4ad-1599f66d6cb3` (synthetic Rahul Sharma).
 - Alert type: `large_transaction`.
@@ -158,17 +174,13 @@ missing or a run failed; all decisions wait for active investigations to finish.
 A Transaction ID is required for transaction-based
 evidence; clearing it intentionally yields an incomplete investigation. The UI
 recognizes `INCOMPLETE_INSUFFICIENT_EVIDENCE` and does not claim completion.
-REQUEST_MORE_INFO is restricted to the assigned analyst; the senior demo token
-cannot perform that action, and there is no assignment administration UI.
-
-The senior analyst can perform the supported approval demonstration without an assignment
-workflow. Analyst assignment management remains deferred under ADR-0007.
+The Investigator can perform eligible review actions without assignment.
 Use `large_transaction` for the seeded worked example; `new_beneficiary` and
 `rapid_movement` are also documented policy query types. Legacy `AML_*` fixture
 query strings are provisional and may abstain.
 
 For repeatable HTTP verification, install the host environment below, securely
-set `MERIDIAN_DEMO_TOKEN` to the issued senior token, and run:
+set `MERIDIAN_DEMO_TOKEN` to the issued development token, and run:
 
 ```bash
 PYTHONPATH=src uv run --frozen --no-sync python -m meridian.evaluation.demo --output /tmp/meridian-demo.json
@@ -252,7 +264,7 @@ Watchlist matches require human review; no match is not sanctions clearance.
 Human-comparison evaluation is **NOT PERFORMED**. Synthetic metrics do not measure
 real-world AML performance.
 
-Security controls include RBAC, expiring/revocable hashed tokens, atomic human
+Security controls include verified bank membership, expiring/revocable hashed tokens, atomic human
 decision audits, scoped evidence references, least-privilege roles, bounded error
 codes, secret exclusions from images, and fail-closed database test guards.
 This remains a local prototype: production IAM, assignment administration,

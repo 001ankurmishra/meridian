@@ -23,8 +23,12 @@ from typing import Any
 
 from sqlalchemy import Engine, create_engine, text
 
+from meridian.audit.audit_events import record_audit_event
 from meridian.case_management.errors import AlertValidationError
 from meridian.config import settings
+from meridian.identity.banks import BankContext
+from meridian.intake.schemas import validate_money_currency
+from meridian.jobs import enqueue
 
 
 @dataclass(frozen=True)
@@ -33,6 +37,7 @@ class AlertIntakeResult:
 
     alert_id: uuid.UUID
     case_id: uuid.UUID
+    job_id: uuid.UUID | None = None
 
 
 def get_app_engine() -> Engine:
@@ -90,9 +95,7 @@ def _validate_inputs(
     try:
         json.dumps(alert_reasons)
     except (TypeError, ValueError) as exc:
-        raise AlertValidationError(
-            f"alert_reasons is not JSON-serializable: {exc}"
-        )
+        raise AlertValidationError(f"alert_reasons is not JSON-serializable: {exc}")
 
     # 4. transaction_id: optional, but if supplied must be a valid UUID
     if transaction_id is not None and not isinstance(transaction_id, uuid.UUID):
@@ -112,6 +115,8 @@ def create_alert_and_case(
     transaction_id: uuid.UUID | None = None,
     source_system: str | None = None,
     raised_at: datetime | None = None,
+    actor_user_id: uuid.UUID | None = None,
+    bank_context: BankContext | None = None,
 ) -> AlertIntakeResult:
     """Create an alert and its linked case in a single atomic transaction.
 
@@ -158,26 +163,34 @@ def create_alert_and_case(
 
         # 2. Transaction existence/ownership validation (if transaction_id given)
         if transaction_id is not None:
-            tx_owned = conn.execute(
+            tx_row = conn.execute(
                 text(
-                    "SELECT 1 "
+                    "SELECT t.amount, t.currency "
                     "FROM transactions t "
                     "JOIN accounts a "
                     "  ON a.account_id = t.source_account_id "
                     "  OR a.account_id = t.destination_account_id "
                     "WHERE t.transaction_id = :transaction_id "
-                    "  AND a.customer_id = :customer_id"
+                    "  AND a.customer_id = :customer_id "
+                    "LIMIT 1"
                 ),
                 {
                     "transaction_id": transaction_id,
                     "customer_id": customer_id,
                 },
-            ).scalar()
-            if tx_owned is None:
+            ).fetchone()
+            if tx_row is None:
                 raise AlertValidationError(
                     f"Transaction {transaction_id} does not exist or does not "
                     f"belong to customer {customer_id}."
                 )
+            if tx_row[0] is not None and tx_row[1] is not None:
+                currency_err = validate_money_currency(tx_row[0], str(tx_row[1]))
+                if currency_err is not None:
+                    raise AlertValidationError(
+                        f"Transaction {transaction_id} failed currency check: "
+                        f"{currency_err}."
+                    )
 
         # 3. INSERT into alerts (RETURNING alert_id)
         returned_alert_id = conn.execute(
@@ -217,4 +230,18 @@ def create_alert_and_case(
             },
         )
 
-    return AlertIntakeResult(alert_id=alert_id, case_id=case_id)
+        if actor_user_id is not None:
+            record_audit_event(
+                conn,
+                case_id=case_id,
+                actor_type="human",
+                actor_id=str(actor_user_id),
+                action="CASE_CREATED",
+                input_summary={},
+                output_summary={"alert_id": str(alert_id)},
+                occurred_at=now,
+            )
+
+        job = enqueue(conn, bank_context, case_id) if bank_context else None
+    return AlertIntakeResult(alert_id=alert_id, case_id=case_id,
+                             job_id=job["job_id"] if job else None)

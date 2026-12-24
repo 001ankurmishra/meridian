@@ -1,0 +1,97 @@
+# Packaged synthetic two-bank environment. The local-only APIs and worker share
+# the app network namespace so the connector's existing loopback policy applies.
+services:
+  app:
+    env_file: .env.banks
+    environment:
+      APP_DATABASE_URL: ""
+      LLM_PROVIDER: ${MERIDIAN_DEMO_LLM_PROVIDER:-mock}
+      HF_HUB_OFFLINE: "1"
+      MERIDIAN_CONNECTOR_KEY: ""
+      MERIDIAN_CONNECTOR_DEV_ORIGINS: '{"bank-a":["http://127.0.0.1:8911"],"bank-b":["http://127.0.0.1:8912"]}'
+    volumes:
+      - ./src:/app/src:ro
+  maintenance:
+    env_file: .env.banks
+    volumes:
+      - ./src:/app/src:ro
+      - ./alembic:/app/alembic:ro
+      - ./scripts:/app/scripts:ro
+  frontend:
+    environment:
+      MERIDIAN_SESSION_KEY: ${MERIDIAN_DEMO_SESSION_KEY:-${MERIDIAN_SESSION_KEY:-}}
+  worker:
+    image: meridian-prototype:local
+    restart: unless-stopped
+    env_file: .env.banks
+    network_mode: service:app
+    environment:
+      LLM_PROVIDER: ${MERIDIAN_DEMO_LLM_PROVIDER:-mock}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-openai/gpt-oss-20b}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.groq.com/openai/v1}
+      LLM_DAILY_CAP: ${LLM_DAILY_CAP:-50}
+      LLM_RPM: ${LLM_RPM:-10}
+      LLM_TPM: ${LLM_TPM:-8000}
+      LLM_TPD: ${LLM_TPD:-200000}
+      HF_HUB_OFFLINE: "1"
+      MERIDIAN_CONNECTOR_KEY: ""
+      MERIDIAN_CONNECTOR_DEV_ORIGINS: '{"bank-a":["http://127.0.0.1:8911"],"bank-b":["http://127.0.0.1:8912"]}'
+    volumes:
+      - ./src:/app/src:ro
+      - draft_quota:/home/meridian/.meridian
+    command: ["python", "-m", "meridian.jobs.worker"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import json,os,sys; from sqlalchemy import create_engine,text; urls=json.loads(os.environ['BANK_DATABASE_URLS']); ages=[create_engine(u).connect().execute(text(\"SELECT EXTRACT(EPOCH FROM (now()-MAX(last_heartbeat_at))) FROM worker_heartbeats WHERE bank_id=:b\"),{'b':b}).scalar() for b,u in urls.items()]; sys.exit(0 if ages and all(a is not None and float(a)<=30 for a in ages) else 1)",
+        ]
+      interval: 10s
+      timeout: 6s
+      retries: 6
+      start_period: 15s
+    depends_on:
+      app:
+        condition: service_healthy
+        restart: true
+      db:
+        condition: service_healthy
+  bank-api-a:
+    image: meridian-prototype:local
+    restart: unless-stopped
+    network_mode: service:app
+    environment:
+      MERIDIAN_DEMO_BANK_API_TOKEN: ${MERIDIAN_DEMO_A_API_TOKEN:-}
+    volumes:
+      - ./src:/app/src:ro
+    command: ["python", "-m", "meridian.demo.bank_api", "bank-a", "--port", "8911"]
+    depends_on:
+      app:
+        condition: service_healthy
+        restart: true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',8911), 2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 10
+  bank-api-b:
+    image: meridian-prototype:local
+    restart: unless-stopped
+    network_mode: service:app
+    environment:
+      MERIDIAN_DEMO_BANK_API_TOKEN: ${MERIDIAN_DEMO_B_API_TOKEN:-}
+    volumes:
+      - ./src:/app/src:ro
+    command: ["python", "-m", "meridian.demo.bank_api", "bank-b", "--port", "8912"]
+    depends_on:
+      app:
+        condition: service_healthy
+        restart: true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',8912), 2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 10

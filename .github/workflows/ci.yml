@@ -127,6 +127,79 @@ jobs:
       - name: Run pip-audit (Dependency Scan)
         run: uv run --frozen --no-sync pip-audit
 
+      - name: Generate Python SBOM (frozen requirements)
+        run: |
+          mkdir -p artifacts
+          uv export --frozen --no-emit-project --format requirements-txt > artifacts/python-requirements-sbom.txt
+
+      - name: Upload Python SBOM
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-sbom
+          path: artifacts/python-requirements-sbom.txt
+
+  two-bank:
+    runs-on: ubuntu-latest
+    needs: [test, frontend]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate Compose dev + release overlays
+        run: |
+          touch .env .env.banks
+          docker compose -f docker-compose.yml -f docker-compose.banks.yml config -q
+          docker compose -f docker-compose.yml -f docker-compose.banks.yml -f docker-compose.release.yml config -q
+
+      - name: Build release images and emit digest manifest
+        run: |
+          mkdir -p artifacts
+          docker compose -f docker-compose.yml -f docker-compose.banks.yml -f docker-compose.release.yml build app frontend
+          {
+            echo "{"
+            echo "  \"app\": \"$(docker image inspect --format='{{.Id}}' meridian-prototype:local)\","
+            echo "  \"frontend\": \"$(docker image inspect --format='{{.Id}}' mcode-frontend:latest 2>/dev/null || docker image inspect --format='{{.Id}}' meridian-frontend:latest 2>/dev/null || echo unknown)\","
+            echo "  \"postgres\": \"pgvector/pgvector:0.8.6-pg16-bookworm\""
+            echo "}"
+          } > artifacts/release-manifest.json
+          cat artifacts/release-manifest.json
+
+      - name: Scan app image with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: meridian-prototype:local
+          format: table
+          exit-code: "0"
+          severity: HIGH,CRITICAL
+
+      - name: Provision two-bank stack and run routing probe
+        env:
+          LLM_PROVIDER: mock
+          LLM_API_KEY: ""
+        run: |
+          rm -f .env.banks
+          bash scripts/demo-bank-config.sh
+          docker compose --env-file .env.banks -f docker-compose.yml -f docker-compose.banks.yml -f docker-compose.release.yml up -d --wait db
+          docker compose --env-file .env.banks -f docker-compose.yml -f docker-compose.banks.yml -f docker-compose.release.yml run --rm -T maintenance python -m meridian.demo.provision provision
+          docker compose --env-file .env.banks -f docker-compose.yml -f docker-compose.banks.yml -f docker-compose.release.yml run --rm -T maintenance python -m meridian.demo.provision verify
+          docker compose --env-file .env.banks -f docker-compose.yml -f docker-compose.banks.yml -f docker-compose.release.yml up -d app worker bank-api-a bank-api-b frontend
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/ready >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8000/health
+          curl -fsS http://127.0.0.1:8000/ready
+
+      - name: Upload release manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-manifest
+          path: artifacts/release-manifest.json
+
+      - name: Tear down two-bank stack
+        if: always()
+        run: docker compose -f docker-compose.yml -f docker-compose.banks.yml -f docker-compose.release.yml down -v || true
+
   verify-docker-init:
     runs-on: ubuntu-latest
     steps:
@@ -196,3 +269,8 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm audit
+      - run: npm sbom --omit=dev --sbom-format=cyclonedx > frontend-sbom.cdx.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-sbom
+          path: frontend/frontend-sbom.cdx.json

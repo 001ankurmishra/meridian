@@ -678,7 +678,7 @@ def policy_db_seeded(
 
     # 3. Setup customer, transaction, case, and analyst user
     customer, transaction = setup_customer_and_transaction(superuser_engine)
-    user = _seed_user(superuser_engine, "analyst")
+    user = _seed_user(superuser_engine, "investigator")
     try:
         case = setup_case(
             superuser_engine, setup_alert(superuser_engine, customer, transaction)

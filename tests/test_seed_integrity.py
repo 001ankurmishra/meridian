@@ -25,15 +25,17 @@ def test_seed_integrity(superuser_engine: Engine) -> None:
         for r in rows:
             if str(r.user_id) == str(uid1):
                 assert r.email == "dev.analyst.1@meridian.local"
-                assert r.role == "analyst"
+                assert r.role == "investigator"
             else:
                 assert r.email == "dev.senior.analyst.1@meridian.local"
-                assert r.role == "senior_analyst"
+                assert r.role == "investigator"
 
     uid_conflict = uuid.uuid5(uuid.NAMESPACE_OID, "dev_analyst_1")
     with superuser_engine.begin() as conn:
         conn.execute(
-            text("UPDATE users SET role = 'compliance_manager' WHERE user_id = :uid"),
+            text(
+                "UPDATE users SET email = 'changed@meridian.local' WHERE user_id = :uid"
+            ),
             {"uid": uid_conflict},
         )
 
@@ -44,6 +46,9 @@ def test_seed_integrity(superuser_engine: Engine) -> None:
 
     with superuser_engine.begin() as conn:
         conn.execute(
-            text("UPDATE users SET role = 'analyst' WHERE user_id = :uid"),
+            text(
+                "UPDATE users SET email = "
+                "'dev.analyst.1@meridian.local' WHERE user_id = :uid"
+            ),
             {"uid": uid_conflict},
         )

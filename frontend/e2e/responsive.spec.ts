@@ -16,7 +16,7 @@ for (const width of [375, 768, 1440])
       await page.getByLabel("Toggle sidebar").press("Enter");
     }
     const id = await createCase(page);
-    const field = page.getByRole("searchbox");
+    const field = page.getByRole("searchbox", { name: "Search by case ID or customer name" });
     await field.fill(id.slice(0, 4) + "..." + id.slice(-4));
     await field.press("Enter");
     const results = page.getByRole("dialog");

@@ -9,7 +9,7 @@ from meridian.agents.policy.policy_agent import PolicyAgentResult
 from meridian.agents.sanctions.types import SanctionsMatchResult
 from meridian.agents.transaction.amount_deviation import AmountDeviationResult
 from meridian.agents.transaction.beneficiary_age import BeneficiaryAgeResult
-from meridian.agents.transaction.transaction_velocity import TransactionVelocityComputed
+from meridian.agents.transaction.transaction_velocity import TransactionVelocityResult
 
 
 @dataclass(frozen=True)
@@ -18,7 +18,7 @@ class TransactionOutcome:
 
     result: AmountDeviationResult
     agent_run_id: uuid.UUID
-    velocity_result: TransactionVelocityComputed | None = None
+    velocity_result: TransactionVelocityResult | None = None
     beneficiary_age_result: BeneficiaryAgeResult | None = None
 
 
@@ -58,5 +58,5 @@ class InvestigationOutcome:
     alert_type: str
     transaction: TransactionOutcome | None
     graph: GraphOutcome | None
-    policy: PolicyOutcome
+    policy: PolicyOutcome | None
     sanctions: SanctionsOutcome | None = None

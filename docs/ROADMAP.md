@@ -2,7 +2,7 @@
 
 ## Two-bank demo direction
 
-Use T01 through T13 as the active forward roadmap. Dated phases below provide historical context. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
+Use T01 through T13 as the active synthetic demonstration roadmap; the final local verification is recorded in STATE.md. Dated phases below provide historical context. See the [project result and agreed scope](RESULT.MD) and [prioritized tasks](IMPLEMENTATION_TASKS.md). This section governs future demo work where earlier design notes differ.
 
 The [workspace migration](decisions/0013-investigation-workspace.md) supersedes earlier React deferrals and the former automatic draft flow. Dated milestones describe past snapshots. The 2026-11-07 LLM deferral was superseded by [ADR-0003](decisions/0003-llm-provider-abstraction.md) on 2026-12-21. Future phases are PLANNED. See [current status](STATE.md) for implementation evidence.
 
@@ -245,3 +245,8 @@ Scope (Feature F18):
 No phase's "advanced" features should be pulled forward merely because they'd look impressive in a demo. `CLAUDE.md` §9 (Change Management) governs any request to jump phases — the conflict must be raised and a decision made explicitly, not silently absorbed.
 
 2026-12-21 — ADR-0011 PROTOTYPE: SynthAML velocity showed no demonstrated ranking value at the frozen budgets. IBM Small remains unmeasured pending Kaggle access.
+
+
+## Post-demo adoption
+
+The remaining work after the synthetic demonstration concerns real bank onboarding: approved schema and integration contracts, live identity and enrollment infrastructure, data governance, provider approval, security and disaster recovery, real-data evaluation, model-risk governance and institution-specific regulatory review. These are proposed future activities and require separate acceptance criteria. See [RESULT.MD](RESULT.MD#remaining-adoption-requirements).

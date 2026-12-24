@@ -8,6 +8,7 @@ from typing import Optional
 from sqlalchemy import Connection, Engine, text
 
 from meridian.audit.audit_events import record_audit_event
+from meridian.identity.banks import BankContext
 
 MAX_TTL_HOURS = 168
 
@@ -18,6 +19,7 @@ class TokenInfo:
     user_id: uuid.UUID
     role: str
     expires_at: datetime
+    bank: BankContext | None = None
 
 
 @dataclass(frozen=True)

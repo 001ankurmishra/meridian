@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Compute the deviation of an alerted transaction's amount from the trailing
 90-day average of the customer's outgoing transactions.
 
@@ -14,16 +15,18 @@ Failure modes:
 from __future__ import annotations
 
 import uuid
+from contextlib import nullcontext
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Final
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 
 from meridian.agents.transaction.errors import (
     InvalidTransactionError,
     TransactionNotFoundError,
 )
+from meridian.intake.schemas import is_unsupported_transaction_type
 
 REASON_NO_HISTORY: Final[str] = (
     "no qualifying historical transactions in the 90-day trailing window"
@@ -42,6 +45,14 @@ REASON_CURRENCY_MISMATCH: Final[str] = (
     "historical transaction currency differs from the alerted transaction currency; "
     "amounts cannot be compared"
 )
+REASON_UNSUPPORTED_TRANSACTION_TYPE: Final[str] = (
+    "alerted or historical transaction has an unsupported type "
+    "(REVERSAL, RETURN, or REFUND); deviation cannot be computed"
+)
+REASON_NON_POSITIVE_AMOUNT: Final[str] = (
+    "alerted or historical transaction has a non-positive (zero or negative) amount; "
+    "deviation cannot be computed"
+)
 
 
 @dataclass(frozen=True)
@@ -56,6 +67,8 @@ class AmountDeviationComputed:
     historical_transaction_count: int
     source_transaction_ids: tuple[uuid.UUID, ...]
     currency: str
+    history_days: int = 90
+    internal_transfer_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -87,8 +100,11 @@ def _validate_transaction_id(transaction_id: uuid.UUID | str) -> uuid.UUID:
 
 
 def compute_amount_deviation(
-    engine: Engine,
+    engine: Engine | Connection,
     transaction_id: uuid.UUID,
+    *,
+    history_days: int = 90,
+    minimum_history_transactions: int = 1,
 ) -> AmountDeviationResult:
     """Compute the alerted transaction's deviation from the customer's
     trailing 90-day outgoing transaction average.
@@ -110,25 +126,26 @@ def compute_amount_deviation(
     # 1. Validate transaction_id (before any query)
     tid = _validate_transaction_id(transaction_id)
 
-    with engine.connect() as conn:
+    ctx = nullcontext(engine) if isinstance(engine, Connection) else engine.connect()
+    with ctx as conn:
         # 2. Fetch the alerted transaction
+        # Same-timestamp rule: historical baseline is strictly before occurred_at (<).
         alerted_row = conn.execute(
             text(
                 "SELECT transaction_id, source_account_id, amount, occurred_at, "
-                "currency FROM transactions WHERE transaction_id = :tid"
+                "currency, transaction_type FROM transactions WHERE transaction_id = :tid"
             ),
             {"tid": tid},
         ).fetchone()
 
         if alerted_row is None:
-            raise TransactionNotFoundError(
-                f"Transaction {tid} does not exist."
-            )
+            raise TransactionNotFoundError(f"Transaction {tid} does not exist.")
 
         source_account_id = alerted_row[1]
         alerted_amount: Decimal = alerted_row[2]
         alerted_occurred_at = alerted_row[3]
         alerted_currency: str | None = alerted_row[4]
+        alerted_type: str | None = alerted_row[5]
 
         # 3. source_account_id must not be NULL
         if source_account_id is None:
@@ -140,21 +157,31 @@ def compute_amount_deviation(
         # 4. Resolve source account to customer
         customer_row = conn.execute(
             text(
-                "SELECT customer_id FROM accounts "
-                "WHERE account_id = :source_account_id"
+                "SELECT customer_id FROM accounts WHERE account_id = :source_account_id"
             ),
             {"source_account_id": source_account_id},
         ).fetchone()
 
         if customer_row is None:
             raise InvalidTransactionError(
-                f"Source account {source_account_id} cannot be resolved "
-                f"to a customer."
+                f"Source account {source_account_id} cannot be resolved to a customer."
             )
 
         customer_id: uuid.UUID = customer_row[0]
 
-        # 5. Alerted currency missing
+        # 5. Alerted transaction type, amount, and currency checks
+        if is_unsupported_transaction_type(alerted_type):
+            return AmountDeviationUnknown(
+                alerted_transaction_id=tid,
+                source_account_id=source_account_id,
+                reason=REASON_UNSUPPORTED_TRANSACTION_TYPE,
+            )
+        if alerted_amount is None or alerted_amount <= 0:
+            return AmountDeviationUnknown(
+                alerted_transaction_id=tid,
+                source_account_id=source_account_id,
+                reason=REASON_NON_POSITIVE_AMOUNT,
+            )
         if alerted_currency is None or alerted_currency.strip() == "":
             return AmountDeviationUnknown(
                 alerted_transaction_id=tid,
@@ -162,14 +189,16 @@ def compute_amount_deviation(
                 reason=REASON_ALERTED_CURRENCY_MISSING,
             )
 
-        # 6. Qualifying history query
+        # 6. Qualifying history query (strictly before alerted_occurred_at)
         history_rows = conn.execute(
             text(
-                "SELECT t.transaction_id, t.amount, t.currency "
+                "SELECT t.transaction_id, t.amount, t.currency, t.transaction_type, "
+                "       dst.customer_id AS dest_customer_id "
                 "FROM transactions t "
                 "JOIN accounts a ON a.account_id = t.source_account_id "
+                "LEFT JOIN accounts dst ON dst.account_id = t.destination_account_id "
                 "WHERE a.customer_id = :customer_id "
-                "  AND t.occurred_at >= :alerted_occurred_at - INTERVAL '90 days' "
+                "  AND t.occurred_at >= :alerted_occurred_at - (:days * INTERVAL '1 day') "
                 "  AND t.occurred_at < :alerted_occurred_at "
                 "  AND t.transaction_id != :alerted_transaction_id"
             ),
@@ -177,15 +206,18 @@ def compute_amount_deviation(
                 "customer_id": customer_id,
                 "alerted_occurred_at": alerted_occurred_at,
                 "alerted_transaction_id": tid,
+                "days": history_days,
             },
         ).fetchall()
 
         # 7. Zero qualifying rows
-        if len(history_rows) == 0:
+        if len(history_rows) < minimum_history_transactions:
             return AmountDeviationUnknown(
                 alerted_transaction_id=tid,
                 source_account_id=source_account_id,
-                reason=REASON_NO_HISTORY,
+                reason=REASON_NO_HISTORY
+                if history_days == 90 and minimum_history_transactions == 1
+                else f"Fewer than {minimum_history_transactions} qualifying transactions in {history_days} days",
             )
 
         # 8/9. Validate historical currencies
@@ -202,11 +234,23 @@ def compute_amount_deviation(
                 reason=REASON_CURRENCY_MISMATCH,
             )
 
+        # 9b. Reject unsupported transaction types or non-positive amounts in window
+        if any(is_unsupported_transaction_type(row[3]) for row in history_rows):
+            return AmountDeviationUnknown(
+                alerted_transaction_id=tid,
+                source_account_id=source_account_id,
+                reason=REASON_UNSUPPORTED_TRANSACTION_TYPE,
+            )
+        if any(row[1] is None or row[1] <= 0 for row in history_rows):
+            return AmountDeviationUnknown(
+                alerted_transaction_id=tid,
+                source_account_id=source_account_id,
+                reason=REASON_NON_POSITIVE_AMOUNT,
+            )
+
         # 10. Compute average in Python from returned Decimal amounts
         amounts: list[Decimal] = [row[1] for row in history_rows]
-        source_ids: tuple[uuid.UUID, ...] = tuple(
-            row[0] for row in history_rows
-        )
+        source_ids: tuple[uuid.UUID, ...] = tuple(row[0] for row in history_rows)
         historical_average = sum(amounts, Decimal("0")) / len(amounts)
 
         # 11. Zero average
@@ -219,8 +263,9 @@ def compute_amount_deviation(
 
         # 12. Compute deviation multiple
         deviation_multiple = alerted_amount / historical_average
+        internal_transfer_count = sum(1 for row in history_rows if row[4] == customer_id)
 
-        # 10. Return computed result
+        # 13. Return computed result
         return AmountDeviationComputed(
             alerted_transaction_id=tid,
             source_account_id=source_account_id,
@@ -230,4 +275,6 @@ def compute_amount_deviation(
             historical_transaction_count=len(history_rows),
             source_transaction_ids=source_ids,
             currency=alerted_currency,
+            history_days=history_days,
+            internal_transfer_count=internal_transfer_count,
         )

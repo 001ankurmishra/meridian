@@ -1,9 +1,10 @@
+# ruff: noqa: E501
 """Report assembly primitive."""
 
 import uuid
 from contextlib import nullcontext
 from dataclasses import dataclass
-from typing import List
+from typing import Any, List
 
 from sqlalchemy import Connection, Engine, text
 
@@ -59,6 +60,15 @@ class InvestigationReport:
     confidence_text: str
     watchlist_screening: WatchlistScreeningSection
     human_review_required: bool = True
+    coverage: dict[str, Any] | None = None
+    configuration: dict[str, Any] | None = None
+    policy_versions: list[dict[str, Any]] | None = None
+    policy_citations: list[dict[str, Any]] | None = None
+    report_context: dict[str, Any] | None = None
+    narrative: dict[str, Any] | None = None
+    subject_integrity_issue: dict[str, Any] | None = None
+    evidence_integrity_issue: dict[str, Any] | None = None
+    stale_source_notice: dict[str, Any] | None = None
 
 
 def assemble_report(
@@ -86,7 +96,7 @@ def assemble_report(
         # 1. Fetch investigation run details
         run_row = conn.execute(
             text(
-                "SELECT case_id, status FROM investigation_runs "
+                "SELECT case_id, status, configuration_id, policy_document_ids, subject_integrity_issue, evidence_integrity_issue FROM investigation_runs "
                 "WHERE investigation_run_id = :run_id"
             ),
             {"run_id": investigation_run_id},
@@ -101,10 +111,11 @@ def assemble_report(
         customer_row = conn.execute(
             text(
                 """
-                SELECT c.full_name, c.is_synthetic, c.kyc_risk_rating
+                SELECT c.full_name, COALESCE(c.is_synthetic,true) AS is_synthetic,
+                  c.kyc_risk_rating
                 FROM cases cs
                 JOIN alerts a ON cs.alert_id = a.alert_id
-                JOIN customers c ON a.customer_id = c.customer_id
+                LEFT JOIN customers c ON a.customer_id = c.customer_id
                 WHERE cs.case_id = :case_id
                 """
             ),
@@ -227,8 +238,11 @@ def assemble_report(
                 raise InsufficientEvidenceError("Evidence belongs to another run.")
             try:
                 validate_evidence_reference(
-                    conn, investigation_run_id, item.reference_table,
-                    item.reference_id, item.produced_by_agent_run_id,
+                    conn,
+                    investigation_run_id,
+                    item.reference_table,
+                    item.reference_id,
+                    item.produced_by_agent_run_id,
                 )
             except ValueError as exc:
                 raise InsufficientEvidenceError(str(exc)) from None
@@ -383,12 +397,134 @@ def assemble_report(
             candidate_finding_count=int(candidate_finding_count or 0),
         )
 
+        coverage = conn.scalar(
+            text(
+                "SELECT coverage FROM investigation_coverage WHERE "
+                "investigation_run_id=:id"
+            ),
+            {"id": investigation_run_id},
+        )
+        for issue in (
+            run_row.subject_integrity_issue,
+            run_row.evidence_integrity_issue,
+        ):
+            if issue:
+                warning = issue["warning"]
+                summary = f"{warning} {summary}"
+                confidence_text = warning
+        customer_snapshot = coverage.get("customer", {}) if coverage else {}
+        configuration = None
+        policy_versions = None
+        if run_row.configuration_id:
+            from meridian.configuration import configuration as load_configuration
+
+            configuration = load_configuration(conn, run_row.configuration_id)
+            configuration.pop("active", None)
+            policy_versions = [
+                dict(r)
+                for r in conn.execute(
+                    text("""
+                SELECT document_id,title,version,source_url_or_ref FROM documents
+                WHERE document_id=ANY(:ids) ORDER BY document_id
+            """),
+                    {"ids": run_row.policy_document_ids or []},
+                ).mappings()
+            ]
+        report_context = conn.scalar(
+            text(
+                "SELECT details FROM investigation_report_context WHERE investigation_run_id=:id"
+            ),
+            {"id": investigation_run_id},
+        )
+        frozen_snapshot = conn.scalar(
+            text(
+                "SELECT details FROM investigation_frozen_snapshots WHERE investigation_run_id=:id"
+            ),
+            {"id": investigation_run_id},
+        )
+        frozen_customer = (
+            (frozen_snapshot or {}).get("customer")
+            if isinstance(frozen_snapshot, dict) and not customer_snapshot
+            else None
+        )
+        if report_context and report_context.get("snapshot_version") in (3, 4, 5):
+            citations = [
+                {
+                    k: c.get(k)
+                    for k in (
+                        "evidence_id",
+                        "chunk_id",
+                        "chunk_index",
+                        "document_id",
+                        "title",
+                        "version",
+                        "source_url_or_ref",
+                    )
+                }
+                for c in (report_context.get("policy_citations") or [])
+            ]
+        else:
+            citations = (
+                [
+                    dict(row)
+                    for row in conn.execute(
+                        text("""
+                SELECT e.evidence_id,c.chunk_id,c.chunk_index,d.document_id,d.title,d.version,
+                  d.source_url_or_ref FROM evidence e JOIN document_chunks c ON e.reference_id=c.chunk_id
+                  JOIN documents d USING(document_id) WHERE e.evidence_id=ANY(:ids)
+                ORDER BY d.title,d.version,c.chunk_index
+            """),
+                        {"ids": [item.evidence_id for item in policies]},
+                    ).mappings()
+                ]
+                if policies
+                else []
+            )
+        if report_context and report_context.get("snapshot_version") in (2, 3, 4, 5):
+            configuration = report_context.get("configuration")
+            policy_versions = report_context.get("policy_versions")
+        from meridian.intake.corrections import detect_stale_sources
+
+        stale_source_notice = detect_stale_sources(conn, investigation_run_id)
+        narrative = conn.scalar(
+            text(
+                "SELECT result FROM investigation_narratives WHERE investigation_run_id=:id ORDER BY attempt DESC LIMIT 1"
+            ),
+            {"id": investigation_run_id},
+        )
         return InvestigationReport(
             investigation_run_id=investigation_run_id,
             case_id=case_id,
-            customer_name=customer_row.full_name,
-            is_synthetic=customer_row.is_synthetic,
-            risk_level=customer_row.kyc_risk_rating,
+            customer_name=(
+                customer_snapshot.get("name")
+                if customer_snapshot
+                else (
+                    frozen_customer.get("name")
+                    if frozen_customer is not None
+                    else customer_row.full_name
+                )
+            )
+            or "Customer information unavailable",
+            is_synthetic=bool(
+                customer_snapshot.get("is_synthetic")
+                if customer_snapshot.get("is_synthetic") is not None
+                else (
+                    frozen_customer.get("is_synthetic")
+                    if frozen_customer is not None
+                    and frozen_customer.get("is_synthetic") is not None
+                    else customer_row.is_synthetic
+                )
+            ),
+            risk_level=(
+                customer_snapshot.get("risk_level")
+                if customer_snapshot
+                else (
+                    frozen_customer.get("risk_level")
+                    if frozen_customer is not None
+                    else customer_row.kyc_risk_rating
+                )
+            )
+            or "UNKNOWN",
             evidence_completeness_status=run_status,
             summary=summary,
             findings=findings,
@@ -399,4 +535,13 @@ def assemble_report(
             confidence_text=confidence_text,
             watchlist_screening=watchlist_screening,
             human_review_required=True,
+            coverage=coverage,
+            configuration=configuration,
+            policy_versions=policy_versions,
+            policy_citations=citations,
+            report_context=report_context,
+            narrative=narrative,
+            subject_integrity_issue=run_row.subject_integrity_issue,
+            evidence_integrity_issue=run_row.evidence_integrity_issue,
+            stale_source_notice=stale_source_notice,
         )

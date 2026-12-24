@@ -3,7 +3,7 @@ import { Sparkles } from "lucide-react";
 import { Draft, Report, eligible } from "@/lib/contracts";
 import { useCase } from "@/components/shell";
 import { Alert, ErrorMessage } from "@/components/ui";
-import { generate } from "./actions";
+import { generate, retryNarrative } from "./actions";
 export function DraftContent({ value: d }: { value: Draft }) {
   const p = d.policy_provenance;
   return (
@@ -85,6 +85,7 @@ export function DraftPanel({ data }: { data: Report }) {
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const run = data.investigation_run_id;
+  const saved = state.draft?.run_id === run ? state.draft : data.narrative;
   return (
     <section className="card stack draft">
       <div className="split">
@@ -92,14 +93,15 @@ export function DraftPanel({ data }: { data: Report }) {
           <Sparkles />
           Copilot investigation draft
         </h2>
-        {eligible(data.evidence_completeness_status) && run ? (
+        {eligible(data.evidence_completeness_status) && run && (!saved || saved.status === "UNAVAILABLE") ? (
           <button
             disabled={busy}
             onClick={async () => {
               setBusy(true);
               setError("");
               try {
-                update({ draft: await generate(id, run) });
+                const draft = data.narrative ? await retryNarrative(id, run) : await generate(id, run);
+                update({ draft, report: { ...data, narrative: draft } });
               } catch (e) {
                 setError((e as Error).message);
               } finally {
@@ -107,21 +109,21 @@ export function DraftPanel({ data }: { data: Report }) {
               }
             }}
           >
-            {busy ? "Generating…" : "Generate draft"}
+            {busy ? "Generating…" : saved ? "Retry narrative" : "Generate draft"}
           </button>
-        ) : (
+        ) : !saved ? (
           <Alert>
             Copilot draft is unavailable because the investigation run is not in
             a completed or evaluated terminal state.
           </Alert>
-        )}
+        ) : null}
       </div>
       <p>
         Supplementary, non-authoritative. Verify all claims against the report
         before human review.
       </p>
       <ErrorMessage message={error} />
-      {state.draft?.run_id === run && <DraftContent value={state.draft} />}
+      {saved && <DraftContent value={saved} />}
     </section>
   );
 }

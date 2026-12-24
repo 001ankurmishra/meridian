@@ -9,12 +9,12 @@ def generate_dev_users() -> list[dict[str, Any]]:
         {
             "user_id": uuid.uuid5(uuid.NAMESPACE_OID, "dev_analyst_1"),
             "email": "dev.analyst.1@meridian.local",
-            "role": "analyst",
+            "role": "investigator",
         },
         {
             "user_id": uuid.uuid5(uuid.NAMESPACE_OID, "dev_senior_analyst_1"),
             "email": "dev.senior.analyst.1@meridian.local",
-            "role": "senior_analyst",
+            "role": "investigator",
         },
     ]
 

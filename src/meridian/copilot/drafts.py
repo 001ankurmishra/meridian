@@ -29,7 +29,7 @@ from meridian.identity.access import (
     enforce_case_visibility,
     enforce_route_role,
 )
-from meridian.identity.tokens import verify_token
+from meridian.identity.tokens import TokenInfo, verify_token
 
 PROMPT_VERSION = "meridian-extractive-draft-v1"
 SYSTEM_PROMPT = (
@@ -104,6 +104,8 @@ def package_report(
         "INCOMPLETE_INSUFFICIENT_EVIDENCE",
     }:
         raise ValueError("RUN_NOT_FINAL")
+    if report.subject_integrity_issue:
+        raise ValueError("LEGACY_SUBJECT_INTEGRITY")
     evidence = {e.evidence_id: e for e in report.evidence + report.applicable_policies}
     if any(e.investigation_run_id != run_id for e in evidence.values()):
         raise ValueError("SCOPE_MISMATCH")
@@ -268,7 +270,8 @@ def package_report(
         "This draft is not a complete report; consult the authoritative report, "
         "including sanctions screening and all recorded uncertainty.",
         report.confidence_text,
-    ) + (
+    ) + tuple((report.coverage or {}).get("limitations", []))
+    limitations += (
         ("Some passages were omitted by size, safety or policy-source controls.",)
         if omitted
         else ()
@@ -346,29 +349,48 @@ def _load_package(
     user = verify_token(engine, bearer_token)
     if user is None:
         raise ValueError("UNAUTHORIZED")
+    return _load_verified_package(engine, user, case_id, run_id)
+
+
+def _load_verified_package(
+    engine: Engine, user: TokenInfo, case_id: UUID, run_id: UUID
+) -> EvidencePackage:
     enforce_route_role(user, VIEW_REPORT_ROLES)
     enforce_case_visibility(engine, user, case_id)
     with engine.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
         with conn.begin():
             conn.execute(text("SET TRANSACTION READ ONLY"))
-            # Check assignment and token again in the same snapshot as the report.
-            allowed = conn.execute(
-                text(
-                    "SELECT 1 FROM cases c JOIN investigation_runs r "
-                    "ON r.case_id=c.case_id JOIN api_tokens t ON t.token_id=:token "
-                    "JOIN users u ON u.user_id=t.user_id "
-                    "WHERE c.case_id=:case AND r.investigation_run_id=:run "
-                    "AND t.revoked_at IS NULL AND t.expires_at > CURRENT_TIMESTAMP "
-                    "AND u.is_active AND u.role=:role "
-                    "AND (u.role <> 'analyst' OR c.assigned_analyst_id=u.user_id)"
-                ),
-                {
-                    "token": user.token_id,
-                    "role": user.role,
-                    "case": case_id,
-                    "run": run_id,
-                },
-            ).first()
+            if user.bank:
+                # The directory token was checked by the request dependency.
+                # Recheck the bank-local employee and run in the data snapshot.
+                allowed = conn.execute(
+                    text(
+                        "SELECT 1 FROM investigation_runs r "
+                        "JOIN users u ON u.user_id=:id "
+                        "WHERE r.case_id=:case AND r.investigation_run_id=:run "
+                        "AND u.is_active AND u.role = 'investigator'"
+                    ),
+                    {"id": user.user_id, "case": case_id, "run": run_id},
+                ).first()
+            else:
+                # Check assignment and token again in the same snapshot as the report.
+                allowed = conn.execute(
+                    text(
+                        "SELECT 1 FROM cases c JOIN investigation_runs r "
+                        "ON r.case_id=c.case_id JOIN api_tokens t ON t.token_id=:token "
+                        "JOIN users u ON u.user_id=t.user_id "
+                        "WHERE c.case_id=:case AND r.investigation_run_id=:run "
+                        "AND t.revoked_at IS NULL AND t.expires_at > CURRENT_TIMESTAMP "
+                        "AND u.is_active AND u.role=:role "
+                        "AND u.role = 'investigator'"
+                    ),
+                    {
+                        "token": user.token_id,
+                        "role": user.role,
+                        "case": case_id,
+                        "run": run_id,
+                    },
+                ).first()
             if allowed is None:
                 raise ValueError("UNAVAILABLE")
             report = assemble_report(conn, run_id)
@@ -512,12 +534,21 @@ class MockProvider:
             for p in data["passages"]
             if p["kind"] == "observed_fact"
         ][:10]
+        explanations = (
+            [
+                {k: p[k] for k in ("passage_id", "kind", "text", "evidence_ids")}
+                for p in data["passages"]
+                if p["kind"] != "observed_fact"
+            ][:20]
+            if claims
+            else []
+        )
         return json.dumps(
             {
                 "package_hash": data["package_hash"],
                 "status": "DRAFT" if claims else "ABSTAIN",
                 "summary": claims,
-                "explanations": [],
+                "explanations": explanations,
                 "uncertainty": "RECORDED_EVIDENCE_ONLY"
                 if claims
                 else "INSUFFICIENT_SUPPORT",
@@ -531,5 +562,17 @@ def load_package(
     """Public internal loader; suppress database, token and record error details."""
     try:
         return _load_package(engine, bearer_token, case_id, run_id)
+    except Exception:
+        raise ValueError("UNAVAILABLE") from None
+
+
+def load_verified_package(
+    user: TokenInfo, case_id: UUID, run_id: UUID
+) -> EvidencePackage:
+    """Read a package using an authenticated directory identity and its bank."""
+    if user.bank is None:
+        raise ValueError("UNAVAILABLE")
+    try:
+        return _load_verified_package(user.bank.engine(), user, case_id, run_id)
     except Exception:
         raise ValueError("UNAVAILABLE") from None

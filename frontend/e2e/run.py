@@ -61,18 +61,16 @@ def main():
     runner = clean.copy()
     tokens = []
     try:
-        for role in ("analyst", "senior_analyst", "admin", "compliance_manager"):
+        for identity in ("investigator", "colleague"):
             uid = uuid.uuid4()
             with engine.begin() as conn:
                 conn.execute(
                     text("INSERT INTO users (user_id,email,role) VALUES (:u,:e,:r)"),
-                    {"u": uid, "e": f"{uid}@test.invalid", "r": role},
+                    {"u": uid, "e": f"{uid}@test.invalid", "r": "investigator"},
                 )
             token = issue_token(engine, uid, ttl_hours=1)
             tokens.append(token.token_id)
-            runner[role] = token.plaintext_token
-            if role == "analyst":
-                analyst = uid
+            runner[identity] = token.plaintext_token
         # Two different customers sharing a name in the disposable database.
         runner["SEARCH_NAME"] = f"Shared Name {uuid.uuid4().hex[:12]}"
         with engine.begin() as conn:
@@ -84,8 +82,6 @@ def main():
                     {"id": customer, "name": runner["SEARCH_NAME"]},
                 )
                 runner[key + "_CUSTOMER"] = str(customer)
-        runner["ANALYST_ID"] = str(analyst)
-        runner["TEST_PYTHON"] = sys.executable
         for key in ("DATABASE_URL", "APP_DATABASE_URL", "LOADER_DATABASE_URL"):
             runner[key] = os.environ[key]
         web_env = dict(
@@ -129,6 +125,28 @@ def main():
     finally:
         for token_id in tokens:
             revoke_token(engine, token_id)
+        with engine.begin() as conn:
+            db_name = conn.scalar(text("SELECT current_database()"))
+            marker = conn.scalar(
+                text("SELECT current_setting('meridian.disposable_test_db', true)")
+            )
+            if db_name != "meridian_test" or marker != "on":
+                raise RuntimeError("Refusing cleanup outside disposable meridian_test")
+            tables = list(
+                conn.scalars(
+                    text(
+                        "SELECT tablename FROM pg_tables "
+                        "WHERE schemaname = 'public' "
+                        "AND tablename <> 'alembic_version' "
+                        "ORDER BY tablename"
+                    )
+                )
+            )
+            if tables:
+                quote = engine.dialect.identifier_preparer.quote_identifier
+                conn.exec_driver_sql(
+                    "TRUNCATE TABLE " + ", ".join(quote(t) for t in tables) + " CASCADE"
+                )
         engine.dispose()
 
 

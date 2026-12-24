@@ -56,6 +56,47 @@ To ensure exact byte-for-byte reproducibility across runs and environments, the 
 
 ---
 
+### T05/T06 source contract and fictional sample files
+
+Use [Alder CSV files](../samples/intake/alder/customers.csv) and
+[Birch XLSX files](../samples/intake/birch/customers.xlsx).
+Generate the complete sets with
+[the sample generator](../scripts/generate-intake-samples.py).
+Both banks use CUSTOMER-1001 and ALERT-1001 independently, plus new 2000-series
+customer, account, transaction and alert references. Alder columns include
+customerNumber, paymentValue and alertNumber. Birch columns include client_ref,
+gross_amt and case_ref. Amounts/currencies and names differ by bank.
+
+Import in customer, account, transaction, alert order. Counterparties can be
+represented as customers and accounts, and transactions can retain an
+external counterparty reference. Import timestamps are distinct from source
+dates. The canonical contract trims IDs, stores UTC timestamps with explicit
+source timezone, validates ISO 4217 currency codes against the installed
+pycountry catalog, and validates precise positive amounts up to 18 digits
+with at most two decimal places. Use text cells for identifiers with leading
+zeros, financial decimals requiring exact representation, and timestamp
+strings including their timezone. The provided workbooks use text cells.
+
+Files allow UTF-8 CSV (optional BOM) and one-sheet XLSX with a header,
+1–5,000 data rows, at most 80 columns, 128-character column names,
+2,000-character cells and a 5 MiB upload limit. XLSX also has a 32 MiB
+expanded-size limit and 200 ZIP entries. Formula/error cells, macros,
+external links, encrypted archives, invalid headers, malformed files and
+unsupported formats are rejected.
+
+Missing optional customer/account/transaction fields and unresolved
+supporting account or alert transaction references are recorded with the
+source occurrence and displayed in validation, history and the investigation
+workspace. Missing mandatory identity, amount, currency, time or account
+status produces a row/field error. Unresolved required customer or invalid
+alert ownership blocks the batch. For an alert with unavailable transaction
+or unavailable source account, the case is created without a transaction
+link and the existing investigation reports incomplete evidence as applicable.
+
+Imports reject conflicting values rather than overwriting retained source
+records. Replays keep stable UUIDs and cases. Later resolution of missing
+supporting data, beneficiary-enrollment imports and historical coverage
+reconciliation are deferred to T08. Files and provenance remain synthetic.
 ## 4. Synthetic Policy Corpus
 
 Since real internal bank AML policy documents aren't available, the policy corpus used for RAG is either:
@@ -97,3 +138,9 @@ When the database is seeded (`meridian.loader.dev_users`), existing user rows wi
 ## 8. Related Documents
 
 `docs/DATABASE_SCHEMA.md` §3 and §4.1 (provenance/synthetic flag), `docs/EVALUATION.md` §8 (fixture set), `docs/TESTING.md` §3 (fixtures reused for tests), `docs/PRODUCT_BRIEF.md` §5 (the canonical worked example this data must support).
+
+## T07/T08 bank API data and coverage
+
+Both file and external JSON payloads use the canonical external-ID registry. Employee-confirmed mappings identify the exact source schema and versions. Mapped API and connector submissions retain the original successful source record, digest, version and receipt. A conflicting canonical value is rejected without overwriting existing evidence; invalid records do not silently populate the bank. Existing local records can satisfy exact references. Later customer, account and transaction records reconcile registry-backed relationships, preserving the original gaps and warnings. The API accepts pending customer relationships; the employee file validation flow continues to require the supporting customer first.
+
+The [synthetic bank REST simulators](../src/meridian/demo/bank_api.py) use distinct bank field names, credentials, values, endpoints and approved configurations. A history response may contain a coverage declaration identifying the confirmed interval. The requested window is the customer's actual 90-day outgoing history interval preceding the triggering transaction. Existing rows and dates are reported as observed coverage evidence but cannot establish completeness on their own. Retrieval can deduplicate overlapping historical records and expose an unknown or partial interval rather than assuming a complete history. Each run preserves its coverage and customer snapshot. All example data remains synthetic.

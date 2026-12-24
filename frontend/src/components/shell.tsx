@@ -28,6 +28,8 @@ import {
   ChevronRight,
   Check,
   KeyRound,
+  Settings,
+  Bell,
 } from "lucide-react";
 import { request, identity, Identity } from "@/lib/client";
 import { CaseId, ErrorMessage, Loading, Field, Alert } from "./ui";
@@ -37,14 +39,19 @@ const nav = [
   ["Investigation", "investigation", ScanSearch],
   ["Report", "report", FileText],
   ["Audit Trail", "audit", History],
-  ["Human Decision", "decision", Scale],
+  ["Review decision", "decision", Scale],
+  ["Integrations", "integrations", ShieldCheck],
+  ["Data imports", "imports", FilePlus2],
+  ["Corrections", "corrections", History],
+  ["Investigation settings", "settings", Settings],
+  ["Notifications", "notifications", Bell],
 ] as const;
 const steps = [
   "Case Created",
   "Investigated",
   "Report Fetched",
   "Audit Viewed",
-  "Decision Submitted",
+  "Review recorded (optional)",
 ];
 const notice =
   "Synthetic prototype. Findings and recommendations require authorized human review.";
@@ -89,66 +96,102 @@ function Login({
   onLogin: (user: Identity) => void;
   error: string;
 }) {
-  const [pending, setPending] = useState(false),
-    [issue, setIssue] = useState(error);
+  const [pending, setPending] = useState(false);
+  const [issue, setIssue] = useState(() =>
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).has("authError")
+      ? "Bank sign-in could not be completed. Try again." : error);
+  const [providers, setProviders] = useState<string[] | null>(null);
+  const [legacy, setLegacy] = useState(false);
+  const [enrolling, setEnrolling] = useState(false);
+  const [mfaSecret, setMfaSecret] = useState("");
+  const [invitation, setInvitation] = useState("");
+  const [bank, setBank] = useState("");
+  useEffect(() => {
+    request("auth/providers", z.array(z.string()))
+      .then((items) => { setProviders(items); setBank(items[0] ?? ""); })
+      .catch((e) => { if (e.status === 404) setLegacy(true); else setIssue(e.message); setProviders([]); });
+  }, []);
   return (
     <main className="login">
       <div>
         <Brand />
-        <form
-          className="card stack"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const field = e.currentTarget.elements.namedItem(
-              "token",
-            ) as HTMLInputElement;
-            const token = field.value.trim();
-            field.value = "";
-            setPending(true);
-            try {
-              onLogin(
-                await request("session", identity, "POST", undefined, token),
-              );
-            } catch (e) {
-              setIssue((e as Error).message);
-            } finally {
-              setPending(false);
+        <form className="card stack" onSubmit={async (e) => {
+          e.preventDefault();
+          const values = new FormData(e.currentTarget);
+          setPending(true);
+          setIssue("");
+          try {
+            if (legacy) {
+              onLogin(await request("session", identity, "POST", undefined, String(values.get("token")).trim()));
+            } else if (enrolling && !mfaSecret) {
+              const invite = String(values.get("invitation")).trim();
+              const result = await request("auth/enroll", z.object({ secret: z.string(), uri: z.string() }),
+                "POST", { invitation: invite, password: String(values.get("password")) });
+              setInvitation(invite);
+              setMfaSecret(result.secret);
+            } else if (enrolling) {
+              await request("auth/enroll/confirm", z.object({ enrolled: z.boolean() }),
+                "POST", { invitation, code: String(values.get("code")) });
+              setMfaSecret(""); setInvitation(""); setEnrolling(false);
+              setIssue("Enrollment complete. Sign in with a new authenticator code.");
+            } else {
+              const result = await request("session", identity, "POST", {
+                email: String(values.get("email")), password: String(values.get("password")),
+                code: String(values.get("code")),
+              });
+              onLogin(result);
             }
-          }}
-        >
-          <div className="icon">
-            <KeyRound />
-          </div>
-          <div>
-            <h1>Sign in to Meridian</h1>
-            <p>Open your investigation workspace.</p>
-          </div>
-          <Field label="Login token">
-            <input
-              type="password"
-              name="token"
-              autoComplete="off"
-              placeholder="Enter your token"
-              required
-            />
-            <small>
-              Use the Token value. The Token ID is only for revocation.
-            </small>
-          </Field>
+          } catch (e) { setIssue((e as Error).message); }
+          finally { setPending(false); }
+        }}>
+          <div className="icon"><KeyRound /></div>
+          <div><h1>{enrolling ? "Enroll your account" : "Sign in to Meridian"}</h1>
+            <p>Open your bank’s investigation workspace.</p></div>
+          {providers === null ? <Loading>Checking sign-in options…</Loading> : legacy ? (
+            <Field label="Development login token"><input name="token" type="password" autoComplete="off" required /></Field>
+          ) : enrolling ? (
+            mfaSecret ? <>
+              <Field label="Authenticator setup key"><code>{mfaSecret}</code>
+                <small>Add this key to your authenticator app to generate time-based codes.</small></Field>
+              <Field label="Authenticator code"><input name="code" inputMode="numeric" autoComplete="one-time-code" required /></Field>
+            </> : <>
+              <Field label="Work email invitation"><input name="invitation" autoComplete="off" required /></Field>
+              <Field label="Create password"><input name="password" type="password" autoComplete="new-password" minLength={12} required /></Field>
+            </>
+          ) : <>
+            <Field label="Work email"><input name="email" type="email" autoComplete="username" required /></Field>
+            <Field label="Password"><input name="password" type="password" autoComplete="current-password" required /></Field>
+            <Field label="Authenticator code"><input name="code" inputMode="numeric" autoComplete="one-time-code" required /></Field>
+          </>}
           <ErrorMessage message={issue} />
-          <button className="primary" disabled={pending}>
-            {pending ? "Signing in…" : "Sign in"}
+          <button className="primary" disabled={pending || providers === null}>
+            {pending ? "Working…" : enrolling ? (mfaSecret ? "Verify and enroll" : "Set up authenticator") : "Sign in"}
             <ArrowRight />
           </button>
-          <small className="line">
-            <ShieldCheck />
-            {notice}
-          </small>
+          {!legacy && providers !== null && <button type="button" onClick={() => {
+            setEnrolling(!enrolling); setMfaSecret(""); setInvitation(""); setIssue("");
+          }}>{enrolling ? "Back to sign in" : "Enroll using bank invitation"}</button>}
+          {!legacy && !enrolling && !!providers?.length && <>
+            <hr />
+            <Field label="Bank SSO"><select value={bank} onChange={(e) => setBank(e.target.value)}>
+              {providers.map((key) => <option key={key} value={key}>{key}</option>)}
+            </select></Field>
+            <button type="button" disabled={pending} onClick={async () => {
+              setPending(true);
+              try {
+                const result = await request("auth/oidc/start", z.object({ authorization_url: z.url() }),
+                  "POST", { bank_id: bank });
+                window.location.assign(result.authorization_url);
+              } catch (e) { setIssue((e as Error).message); setPending(false); }
+            }}>Sign in with bank SSO</button>
+          </>}
+          <small className="line"><ShieldCheck />{notice}</small>
         </form>
       </div>
     </main>
   );
 }
+
 export function AppShell({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<Identity | null>(),
     [error, setError] = useState("");
@@ -206,7 +249,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   if (!user) return <Login error={error} onLogin={change} />;
   return (
     <WorkspaceShell
-      key={user.user_id + user.role}
+      key={user.user_id + user.role + (user.bank_id ?? "")}
       user={user}
       signOut={() => change(null)}
     >
@@ -261,26 +304,32 @@ function Sidebar({
       )}
       <nav>
         {nav.map(([label, key, Icon], i) => {
+          if (["imports", "settings", "notifications"].includes(key) && !user.bank_id) return null;
           const href =
             i === 0
               ? "/overview" + (id ? "?caseId=" + id : "")
               : i === 1
                 ? "/cases/new"
+                : key === "integrations" ? "/integrations"
+                : key === "imports" ? "/imports"
+                : key === "settings" ? "/settings"
+                : key === "notifications" ? "/notifications"
                 : id
                   ? "/cases/" + id + "/" + key
                   : "";
+          const visibleLabel = user.bank_id && key === "new" ? "New investigation" : user.bank_id && key === "overview" ? "Dashboard" : label;
           const link = (
             <>
               <Icon />
-              <span>{label}</span>
+              <span>{visibleLabel}</span>
             </>
           );
           return href ? (
             <Link
               key={key}
               href={href}
-              title={label}
-              aria-label={label}
+              title={visibleLabel}
+              aria-label={visibleLabel}
               onClick={close}
               aria-current={page === key ? "page" : undefined}
             >
@@ -296,6 +345,10 @@ function Sidebar({
             </span>
           );
         })}
+        {user.bank_id && <>
+          <Link href="/overview#history" onClick={close}><History /><span>Investigation history</span></Link>
+          <Link href="/settings#policies" onClick={close}><FileText /><span>Bank policies</span></Link>
+        </>}
       </nav>
       <footer>
         <div title={role} className="role">
@@ -306,7 +359,7 @@ function Sidebar({
               .join("")
               .toUpperCase()}
           </b>
-          <span>{role}</span>
+          <span>{user.bank_name || role}{user.email && <small>{user.email}</small>}{user.bank_name && <small>Investigator</small>}</span>
         </div>
         <button title="Sign out" aria-label="Sign out" onClick={signOut}>
           <LogOut />

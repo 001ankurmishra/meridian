@@ -2,11 +2,13 @@
 
 ## Where we are today
 
-The active implementation is `mcode`. The dated sibling folders are snapshots. The current synthetic prototype runs a Next.js session gateway, a FastAPI modular monolith and PostgreSQL with pgvector. It supports deterministic transaction and graph analysis, synthetic watchlist checks, policy retrieval, evidence-linked reports and human review. The optional model generates a supplementary draft. Today the API expects existing internal IDs, uses application roles and assignments, and runs investigation orchestration inside a separate request. The configured application database is shared by the prototype. See [STATE.md](STATE.md) for verified capabilities and historical test results.
+> **V1.1 update (2026-12-24):** Branch `v1.1-remediation` is at Alembic head `b709c1202222` with `C01`, `H01`, `H03`–`H06`, `M01`–`M05`, `M07` (pending final `verify-all.sh`), and `L01` remediated locally; `H02`, `H07`–`H09`, and `M06` remain `IN_PROGRESS` (external/CI/source-namespace items pending). See [FINAL_REVIEW_V1_1.MD](FINAL_REVIEW_V1_1.MD) (self-assessment by the implementing agent, not an independent review) and [V1_1_REMEDIATION.md](V1_1_REMEDIATION.md). Historical T01–T13 sections below are preserved as dated records.
+
+The active implementation is `mcode`. The dated sibling folders are snapshots. The current synthetic prototype runs a Next.js session gateway, a FastAPI modular monolith and PostgreSQL with pgvector. It supports deterministic transaction and graph analysis, synthetic watchlist checks, policy retrieval, evidence-linked reports and human review. The background worker automatically generates and persists a validated supplementary narrative for new bank-mode reports. Verified bank case intake creates durable investigation jobs automatically. The standalone worker runs the same orchestrator against the verified bank database. T05/T06 add canonical external-ID intake and employee-confirmed CSV/XLSX mapping and import, with local provenance and case deduplication. T03/T04 implement verified bank membership, separate scoped database connections, shared investigations with the Investigator role, password/MFA and bank-configured OIDC. The original single-bank development mode remains available. See [STATE.md](STATE.md) for verified capabilities and historical test results.
 
 ## What we want to achieve
 
-A bank employee signs in, creates or imports an alert, and receives a traceable report while continuing other work. Two fictional banks demonstrate one hosted application, separate databases, reusable integrations and independent policy settings. Their existing case systems retain final decisions. The two-bank workflow is planned work.
+A bank employee signs in, creates or imports an alert, and receives a traceable report while continuing other work. Two fictional banks demonstrate one hosted application, separate databases, reusable integrations and independent policy settings. Their existing case systems retain final decisions. The bank identity and database boundaries are implemented and locally verified. The common intake and file mapping workflows are implemented. Integration transport, hybrid retrieval, versioned investigation configuration and durable background processing are implemented. The report narrative and investigator workspace have been integrated with the two-bank queue.
 
 ## What we are going to do
 
@@ -26,7 +28,7 @@ Meridian will help anti-money laundering investigators review alerts alongside t
 
 - Offer Meridian-hosted deployment only. Employees access the hosted workspace and banks connect approved APIs over authenticated network connections. Each bank has an isolated workspace and data boundary.
 
-- Use a separate PostgreSQL database for each bank, including its investigation, evidence, integrations, policy and audit data. Share one application deployment. A small central directory maps authenticated bank membership to the corresponding database. Resolve the database from verified membership or integration identity, use bank-specific credentials, and carry that identity into background work. The existing cached single database engine will need to support this routing. Test database isolation through UI, API, background jobs and exports.
+- Use a separate PostgreSQL database for each bank, including its investigation, evidence, integrations, policy and audit data. Share one application deployment. A small central directory maps authenticated bank membership to the corresponding database. Resolve the database from verified membership or integration identity, use bank-specific credentials, and carry that identity into background work. The bank-aware engine registry now resolves verified requests through scoped connection pools. Test database isolation through UI, API, background jobs and exports.
 
 - Support verified work email and password plus SSO if available without additional SSO subscription costs. Use bank-approved membership, individual identity, MFA and a bank-configured identity provider for SSO through OpenID Connect. Microsoft Entra ID Free lists unlimited SSO and MFA; paid provider features and Meridian hosting costs may still apply. See [Entra pricing](https://www.microsoft.com/en-us/security/microsoft-entra-pricing) and [OpenID Connect](https://openid.net/developers/discover-openid-and-openid-connect/).
 
@@ -36,15 +38,15 @@ Meridian will help anti-money laundering investigators review alerts alongside t
 
 Use one investigator application role. An authenticated bank employee creates an alert, Meridian automatically runs the analysis, and the report is available in the workspace. All verified bank employees in the same workspace can access that bank’s investigations. Employees can return reports to the bank’s existing case system. Preserve individual user identity, separation between banks, audit records and scoped integration credentials. Keep deterministic calculations and optional AI narrative grounded in the evidence.
 
-The current role checks and assignment restrictions are in `mcode/src/meridian/identity/access.py`, `mcode/src/meridian/api/cases.py` and `mcode/src/meridian/review/decisions.py`. Replace role and assignment checks with bank membership and investigation visibility checks. Review decision endpoints and workflow tests. Validate that two employees of one bank can view the same report and that employees from a different bank cannot access it.
+The current [identity access checks](../src/meridian/identity/access.py), [case routes](../src/meridian/api/cases.py) and [optional review decisions](../src/meridian/review/decisions.py) use the Investigator role and bank-specific database connection. T03/T04 verify colleague report access and cross-bank denial.
 
 ## Current architecture
 
-The Next.js workspace sends requests through a session gateway to one FastAPI application. Its modules use PostgreSQL and pgvector to assemble evidence from transactions, account links, watchlist matches and policy documents. AI drafts are optional.
+The Next.js workspace sends requests through a session gateway to one FastAPI application. Its modules use the authenticated bank’s PostgreSQL database with pgvector to assemble evidence from transactions, account links, watchlist matches and policy documents. AI drafts are optional.
 
 The case API expects internal IDs. Without a linked transaction, the investigation skips transaction and network analysis. The prototype enforces synthetic data restrictions. See `mcode/docs/STATE.md`, `src/meridian/api/cases.py` and `src/meridian/orchestration/investigation_orchestrator.py` under `mcode`.
 
-The amount comparison looks back 90 days. One prior outgoing payment can produce a result even if the bank supplied only part of that period. The current run status checks for transaction and policy evidence. A separate check would need to confirm that the bank supplied the requested period.
+Amount comparison and hybrid history retrieval share the configured transaction window (90 days by default). The run records requested and attested coverage, including missing history.
 
 ## Proposed pilot
 
@@ -52,11 +54,11 @@ Use one shared intake process for both channels. Map the bank’s identifiers, v
 
 Build a complete end-to-end demo with two fictional banks using distinct synthetic datasets, file schemas, employees, APIs and policies. Request missing records from simulated bank APIs, run checks using the data actually received and record the source and coverage of each result. Compare review time and evidence completeness during later bank evaluation.
 
-## Further architecture proposals
+## Investigation configuration and execution
 
-Run investigations in durable background jobs using a worker that shares the existing Python investigation modules. The current case endpoint waits for orchestration to finish. File uploads and API alerts should instead return an investigation ID while the job continues. Show live progress and notify the investigator on completion, partial completion or failure. Store the verified bank identity, status and attempt for the job. Propose PostgreSQL-backed jobs initially, bounded retries for transient errors and report delivery even when optional AI drafting fails.
+Bank-local PostgreSQL jobs carry the verified identity, case, configuration and policy selection. Intake returns job identifiers. A standalone worker records processing stages, retries transient database errors, recovers abandoned claims and creates persisted bank-scoped notifications.
 
-Use a common catalog of deterministic investigation checks and bank-specific parameters and policy documents. Current defaults include 90-day amount history, 24-hour velocity and three graph hops. Support validated parameter ranges, version the bank configuration and record its version with each report. Evaluate versioned evidence snapshots, per-bank AI usage budgets and audit exports in implementation planning.
+The shared deterministic checks use validated, versioned bank settings and immutable policy document versions. Defaults include 90-day amount history, 24-hour velocity and three graph hops. Each bank run records the selected settings and policy versions. Evaluate versioned evidence snapshots, per-bank AI usage budgets and audit exports in implementation planning.
 
 Use AI-assisted, bank-specific mapping templates for CSV/Excel and API records. Meridian suggests field mappings, the employee confirms or corrects them, and Meridian versions and reuses approved mappings. Show source and target fields, validate identifiers, dates, amounts, currencies and references, and prompt again if the input schema changes. Preserve unmapped fields and errors; do not invent values. Limit AI mapping inputs to field names and permitted metadata for the demo.
 
@@ -106,4 +108,80 @@ Use the active `mcode` checkout. Keep the existing FastAPI modular monolith, Nex
 
 ## Implementation handoff
 
-Use the [prioritized implementation tasks](IMPLEMENTATION_TASKS.md) for individual coding chats. Record completion in [STATE.md](STATE.md) after verification. This report consolidates planning decisions and does not certify a live bank deployment.
+Use the [prioritized implementation tasks](IMPLEMENTATION_TASKS.md) for individual coding chats. Record completion in [STATE.md](STATE.md) after verification. This report records the synthetic demonstration and does not certify a live bank deployment.
+
+
+## Final demonstration architecture
+
+```mermaid
+flowchart LR
+    Browser[Investigator workspace] --> Gateway[Next.js session gateway]
+    Gateway --> API[FastAPI modular monolith]
+    Machine[Bank case system] --> API
+    API --> Directory[(Identity directory)]
+    API --> A[(Alder Harbor Pgvector)]
+    API --> B[(Birch Valley Pgvector)]
+    A --> Worker[Durable background worker]
+    B --> Worker
+    Worker --> Directory
+    Worker --> Retrieve[Bank-scoped structured retrieval]
+    Retrieve --> MockA[Alder synthetic REST API]
+    Retrieve --> MockB[Birch synthetic REST API]
+    Worker --> Checks[Deterministic transaction graph policy and screening checks]
+    Checks --> Evidence[Run-specific evidence report and source snapshots]
+    Evidence --> Narrative[Validated extractive narrative]
+    Narrative --> Provider[Mock or approved hosted provider]
+    Evidence --> A
+    Evidence --> B
+    Narrative --> A
+    Narrative --> B
+    A --> Notify[Bank-local notifications]
+    B --> Notify
+    Notify --> API
+```
+
+The diagram depicts logical data paths. Verified bank identity determines which one of the two dedicated stores each request or job can access. The worker reads only its resolved bank's sources and reuses the deterministic agents. The Next.js gateway holds an encrypted opaque session. Bank case APIs use scoped machine credentials. Each completed run pins configuration and policy versions, snapshots relevant source records and agent audit information, and records a validated narrative attempt before the job completion notification. Failed narrative attempts can be retried independently with individual employee attribution.
+
+### Demonstration verification
+
+- Migration `b709c1202215` applied and fixture verification succeeded in both dedicated databases.
+- 47 focused Python tests passed, then the final fresh disposable suite passed **1,207 tests** with five existing Starlette deprecation warnings. A contaminated repeat after the legacy browser seed required recreating the dedicated disposable test container. Both demo databases were preserved.
+- **41 Vitest tests** passed; the single-bank Chromium regression passed **26 tests**, with bank-specific scenarios gated for independent execution.
+- Independent T11 verification passed for both banks. Mock claims cite recorded evidence, a simulated unavailable provider preserved a partial report, retry retained the original deterministic run, and cross-bank report/retry requests returned HTTP 404. One controlled synthetic Groq investigation returned DRAFT with the existing extractive validation, model `openai:gpt-oss-20b`, run `7f8cc554-cb00-4856-9f02-8b277dd12302`.
+- Ruff and strict mypy passed. TypeScript, ESLint, the Next.js production build, both container builds, Markdown inventory and the redacted history/changed-source secret scans passed.
+- The packaged two-bank Chromium scenario passed both employee workflows: manual alert, CSV/XLSX mapping confirmation, background progress across refresh, read notification, automatically loaded report, printable HTML download, colleague access, mobile view and cross-bank denial.
+- The running packaged Birch integration API independently passed complete, partial and unavailable-data cases, replay deduplication, notification and report retrieval, source/configuration lineage and cross-bank denial.
+- Independent T07–T10 reruns passed on the final report workflow. They covered file and machine intake convergence, concurrent duplicate and first submissions, rotation and revocation of scoped integration credentials, complete, partial, unavailable, invalid and late retrieval in both banks, missing-row reconciliation, configuration and policy version preservation, concurrent queue claims and actual worker SIGKILL and restart with exactly one completed result.
+- See [STATE.md](STATE.md) for the final local verification and [TWO_BANK_DEMO.md](TWO_BANK_DEMO.md) for launch and demonstration instructions.
+
+### Remaining adoption requirements
+
+Meridian is verified on synthetic accounts, policies, alerts and bank APIs. The advisory provider selects whole approved recorded passages. Unsupported claims are rejected and local missing-data warnings remain visible. The external provider receives only the existing narrow synthetic projection; bank-authored policy content is not approved for external inference merely by uploading it. Historical pre-T11 runs retain their original reports and can lack the new snapshots and narrative.
+
+Production bank adoption still requires validated bank schemas and contractual integrations, IdP and secure enrollment delivery, institution-approved model/data residency and retention controls, key/secret management, monitoring, incident and disaster recovery procedures, regulatory and model-risk review, calibrated detection evaluation on representative data, and measured load and security testing. The local tools do not make final financial or regulatory decisions. Existing dependency advisory and synthetic-data evaluation limitations in STATE.md remain applicable. The demo worker uses PostgreSQL coordination and a polling loop, with no external distributed scheduler. A crash during a hosted request may consume provider quota before the durable narrative attempt commits; recovery retains a single completed investigation outcome.
+
+
+### Investigator experience screens
+
+Captured from the running Compose deployment using verified fictional employees.
+
+| Screen | Alder Harbor | Birch Valley |
+|---|---|---|
+| Dashboard | [Alder](demo-screenshots/alder-dashboard.png) | [Birch](demo-screenshots/birch-dashboard.png) |
+| Investigation status | [Alder](demo-screenshots/alder-progress.png) | [Birch](demo-screenshots/birch-progress.png) |
+| Notifications | [Alder](demo-screenshots/alder-notifications.png) | [Birch](demo-screenshots/birch-notifications.png) |
+| Complete report | [Alder](demo-screenshots/alder-report.png) | [Birch](demo-screenshots/birch-report.png) |
+| Mobile report | [Alder](demo-screenshots/alder-mobile-report.png) | [Birch](demo-screenshots/birch-mobile-report.png) |
+
+### T11–T13 changed-file summary
+
+| Area | Files changed or added |
+|---|---|
+| Persistence and report context | `alembic/versions/b709c1202215_report_narratives.py`, `src/meridian/agents/report/report_assembly.py`, `src/meridian/copilot/narrative.py`, `src/meridian/copilot/drafts.py`, `src/meridian/jobs/worker.py` |
+| Employee API and dashboard | `src/meridian/api/copilot.py`, `src/meridian/api/jobs.py`, `frontend/src/lib/contracts.ts`, `frontend/src/lib/gateway.ts`, `frontend/src/features/actions.ts` |
+| Workspace and export | `frontend/src/app/overview/page.tsx`, `frontend/src/app/cases/new/page.tsx`, `frontend/src/app/cases/[caseId]/report/page.tsx`, `frontend/src/app/settings/page.tsx`, `frontend/src/components/shell.tsx`, `frontend/src/components/ui.tsx`, `frontend/src/app/globals.css`, `frontend/src/features/dashboard.tsx`, `frontend/src/features/draft.tsx`, `frontend/src/features/report-details.tsx`, `frontend/src/features/report-export.ts` |
+| Packaging and demo tooling | `Dockerfile`, `docker-compose.banks.yml`, `src/meridian/demo/bank_api.py`, `scripts/demo-bank-config.sh`, `scripts/demo-up.sh`, `scripts/demo-configure-connectors.py`, `scripts/verify-config-jobs.py`, `scripts/verify-packaged-api.py` |
+| Verification | `tests/test_investigation_configuration_jobs.py`, `frontend/e2e/final-workspace.spec.ts` and ten synthetic browser screenshots |
+| Documentation | README, RESULT, STATE, IMPLEMENTATION_TASKS, ARCHITECTURE, ROADMAP, TWO_BANK_DEMO, DESIGN, DATABASE_SCHEMA and AI_SAFETY_AND_GUARDRAILS |
+
+Earlier T01–T10 changes were already present in the working tree. The summary above identifies the final milestone implementation and additions.

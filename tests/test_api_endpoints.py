@@ -29,10 +29,13 @@ def _seed_analyst(superuser_engine: Engine) -> uuid.UUID:
         conn.execute(
             text(
                 "INSERT INTO users (user_id, email, role, created_at) "
-                "VALUES (:uid, :email, 'analyst', :now)"
+                "VALUES (:uid, :email, 'investigator', :now)"
             ),
-            {"uid": uid, "email": f"test_{uid}@example.com",
-             "now": datetime.now(timezone.utc)}
+            {
+                "uid": uid,
+                "email": f"test_{uid}@example.com",
+                "now": datetime.now(timezone.utc),
+            },
         )
     return uid
 
@@ -43,10 +46,13 @@ def _seed_senior(superuser_engine: Engine) -> uuid.UUID:
         conn.execute(
             text(
                 "INSERT INTO users (user_id, email, role, created_at) "
-                "VALUES (:uid, :email, 'senior_analyst', :now)"
+                "VALUES (:uid, :email, 'investigator', :now)"
             ),
-            {"uid": uid, "email": f"test_senior_{uid}@example.com",
-             "now": datetime.now(timezone.utc)}
+            {
+                "uid": uid,
+                "email": f"test_senior_{uid}@example.com",
+                "now": datetime.now(timezone.utc),
+            },
         )
     return uid
 
@@ -62,40 +68,37 @@ def _cleanup_case_data(
             if alert_id is None:
                 alert_id = conn.execute(
                     text("SELECT alert_id FROM cases WHERE case_id = :cid"),
-                    {"cid": case_id}
+                    {"cid": case_id},
                 ).scalar()
             # find inv run
             run_id = conn.execute(
-                text("SELECT investigation_run_id FROM investigation_runs "
-                     "WHERE case_id = :cid"),
-                {"cid": case_id}
+                text(
+                    "SELECT investigation_run_id FROM investigation_runs "
+                    "WHERE case_id = :cid"
+                ),
+                {"cid": case_id},
             ).scalar()
 
             conn.execute(
-                text("DELETE FROM audit_events WHERE case_id = :cid"),
-                {"cid": case_id}
+                text("DELETE FROM audit_events WHERE case_id = :cid"), {"cid": case_id}
             )
             if run_id is not None:
                 clean_investigation_run_dependencies(conn, investigation_run_id=run_id)
             conn.execute(
-                text("DELETE FROM cases WHERE case_id = :cid"),
-                {"cid": case_id}
+                text("DELETE FROM cases WHERE case_id = :cid"), {"cid": case_id}
             )
 
         if alert_id is not None:
             conn.execute(
-                text("DELETE FROM alerts WHERE alert_id = :aid"),
-                {"aid": alert_id}
+                text("DELETE FROM alerts WHERE alert_id = :aid"), {"aid": alert_id}
             )
 
         if analyst_id is not None:
             conn.execute(
-                text("DELETE FROM api_tokens WHERE user_id = :uid"),
-                {"uid": analyst_id}
+                text("DELETE FROM api_tokens WHERE user_id = :uid"), {"uid": analyst_id}
             )
             conn.execute(
-                text("DELETE FROM users WHERE user_id = :uid"),
-                {"uid": analyst_id}
+                text("DELETE FROM users WHERE user_id = :uid"), {"uid": analyst_id}
             )
 
 
@@ -112,6 +115,7 @@ def test_api_happy_path(
     from tests.db_cleanup import (
         clean_investigation_run_dependencies,
     )
+
     with superuser_engine.begin() as conn:
         conn.execute(text("DELETE FROM audit_events"))
         clean_investigation_run_dependencies(conn)
@@ -119,6 +123,7 @@ def test_api_happy_path(
         conn.execute(text("DELETE FROM alerts"))
 
     from meridian.loader.main import main as loader_main
+
     loader_main()
 
     customer_id, account_id, transaction_id = _find_rahul_fixture()
@@ -137,7 +142,7 @@ def test_api_happy_path(
             "alert_type": "large_transaction",
             "alert_reasons": ["large_transaction", "new_beneficiary"],
             "transaction_id": str(transaction_id),
-            "source_system": "api-e2e-test"
+            "source_system": "api-e2e-test",
         }
         res_create = client.post("/cases", json=create_payload, headers=headers)
         assert res_create.status_code == 201, res_create.text
@@ -145,14 +150,7 @@ def test_api_happy_path(
         case_id = uuid.UUID(create_data["case_id"])
         alert_id = uuid.UUID(create_data["alert_id"])
 
-        # Assign analyst so APPROVE is authorized
-        with superuser_engine.begin() as conn:
-            conn.execute(
-                text("UPDATE cases SET assigned_analyst_id = :aid "
-                     "WHERE case_id = :cid"),
-                {"aid": analyst_id, "cid": case_id}
-            )
-
+        # A different investigator can run and review the shared case.
         headers = get_auth_headers(superuser_engine, analyst_id)
 
         # POST /cases/{case_id}/investigate
@@ -170,9 +168,7 @@ def test_api_happy_path(
         assert len(report_data["applicable_policies"]) > 0
 
         # POST /cases/{case_id}/decision
-        decision_payload = {
-            "action": "APPROVE"
-        }
+        decision_payload = {"action": "APPROVE"}
         res_decision = client.post(
             f"/cases/{case_id}/decision", json=decision_payload, headers=headers
         )
@@ -185,8 +181,15 @@ def test_api_happy_path(
         audit_data = res_audit.json()
         assert audit_data["case_status"] == "CLOSED_APPROVED"
         events = audit_data["audit_events"]
-        assert len(events) == 1
-        assert events[0]["action"] == "CASE_APPROVED"
+        assert {event["action"] for event in events} == {
+            "CASE_CREATED",
+            "INVESTIGATION_STARTED",
+            "CASE_APPROVED",
+        }
+        actors = {event["action"]: event["actor_id"] for event in events}
+        assert actors["CASE_CREATED"] == str(senior_id)
+        assert actors["INVESTIGATION_STARTED"] == str(analyst_id)
+        assert actors["CASE_APPROVED"] == str(analyst_id)
 
     finally:
         _cleanup_case_data(superuser_engine, case_id, alert_id, analyst_id)
@@ -200,15 +203,15 @@ def test_api_invalid_input(
     analyst_id = _seed_analyst(superuser_engine)
     with superuser_engine.begin() as conn:
         conn.execute(
-            text("UPDATE users SET role = 'senior_analyst' WHERE user_id = :uid"),
-            {"uid": analyst_id}
+            text("UPDATE users SET role = 'investigator' WHERE user_id = :uid"),
+            {"uid": analyst_id},
         )
     headers = get_auth_headers(superuser_engine, analyst_id)
 
     payload = {
         "customer_id": str(uuid.uuid4()),
         "alert_type": "   ",  # invalid empty/whitespace
-        "alert_reasons": ["some_reason"]
+        "alert_reasons": ["some_reason"],
     }
     res = client.post("/cases", json=payload, headers=headers)
     assert res.status_code == 422
@@ -244,6 +247,7 @@ def test_api_decision_invalid_action(
 ) -> None:
     # A5
     from tests.test_human_decisions import _seed_case
+
     actor_id = None
     case_id = None
 
@@ -252,24 +256,21 @@ def test_api_decision_invalid_action(
         headers = get_auth_headers(superuser_engine, actor_id)
         case_id = _seed_case(superuser_engine, "OPEN", assigned_analyst_id=actor_id)
 
-        payload = {
-            "action": "INVALID_ACTION"
-        }
+        payload = {"action": "INVALID_ACTION"}
         res = client.post(f"/cases/{case_id}/decision", json=payload, headers=headers)
         assert res.status_code == 422
 
         # assert UNCHANGED
         with superuser_engine.connect() as conn:
             status = conn.execute(
-                text("SELECT status FROM cases WHERE case_id = :cid"),
-                {"cid": case_id}
+                text("SELECT status FROM cases WHERE case_id = :cid"), {"cid": case_id}
             ).scalar()
             assert status == "OPEN"
 
             # also verify audit events
             count = conn.execute(
                 text("SELECT count(*) FROM audit_events WHERE case_id = :cid"),
-                {"cid": case_id}
+                {"cid": case_id},
             ).scalar()
             assert count == 0
 
@@ -317,7 +318,7 @@ def test_api_safety_invariant_report_readonly(
             "alert_type": "large_transaction",
             "alert_reasons": ["large_transaction"],
             "transaction_id": str(transaction_id),
-            "source_system": "api-e2e-test"
+            "source_system": "api-e2e-test",
         }
         res_create = client.post("/cases", json=create_payload, headers=headers)
         assert res_create.status_code == 201
@@ -326,9 +327,10 @@ def test_api_safety_invariant_report_readonly(
         case_id_str = res_create.json()["case_id"]
         with superuser_engine.begin() as conn:
             conn.execute(
-                text("UPDATE cases SET assigned_analyst_id = :aid "
-                     "WHERE case_id = :cid"),
-                {"aid": analyst_id, "cid": case_id_str}
+                text(
+                    "UPDATE cases SET assigned_analyst_id = :aid WHERE case_id = :cid"
+                ),
+                {"aid": analyst_id, "cid": case_id_str},
             )
 
         headers = get_auth_headers(superuser_engine, analyst_id)
@@ -339,10 +341,9 @@ def test_api_safety_invariant_report_readonly(
         with superuser_engine.begin() as conn:
             conn.execute(
                 text(
-                    "UPDATE cases SET assigned_analyst_id = :aid "
-                    "WHERE case_id = :cid"
+                    "UPDATE cases SET assigned_analyst_id = :aid WHERE case_id = :cid"
                 ),
-                {"aid": analyst_id, "cid": case_id}
+                {"aid": analyst_id, "cid": case_id},
             )
 
         # POST /cases/{case_id}/investigate
@@ -351,8 +352,7 @@ def test_api_safety_invariant_report_readonly(
 
         with superuser_engine.connect() as conn:
             status_before = conn.execute(
-                text("SELECT status FROM cases WHERE case_id = :cid"),
-                {"cid": case_id}
+                text("SELECT status FROM cases WHERE case_id = :cid"), {"cid": case_id}
             ).scalar()
 
         # GET /cases/{case_id}/report
@@ -362,8 +362,7 @@ def test_api_safety_invariant_report_readonly(
         # Check status is unchanged
         with superuser_engine.connect() as conn:
             status_after = conn.execute(
-                text("SELECT status FROM cases WHERE case_id = :cid"),
-                {"cid": case_id}
+                text("SELECT status FROM cases WHERE case_id = :cid"), {"cid": case_id}
             ).scalar()
 
         assert status_before == status_after
@@ -435,19 +434,17 @@ def test_search_cases(client: TestClient, superuser_engine: Engine) -> None:
         assert {r["case_id"] for r in rows} == set(map(str, cases))
         assert {r["customer_id"] for r in rows} == set(map(str, customers[:2]))
         assert not lookup(name[:-1] + "%", elevated)["matches"]
-        expected = [
-            {
-                "case_id": str(cases[0]),
-                "customer_id": str(customers[0]),
-                "customer_name": name,
-                "case_status": "OPEN",
-            }
-        ]
-        assert lookup(name[3:], limited) == {"matches": expected, "next_offset": None}
-        for i, case in enumerate(cases[:3]):
+        first = lookup(name[3:], limited)
+        second = lookup(name[3:], limited, first["next_offset"])
+        assert {r["case_id"] for r in first["matches"] + second["matches"]} == set(
+            map(str, cases)
+        )
+        for case in cases[:3]:
             key = str(case)
             for query in (key, key[:4] + "…" + key[-4:]):
-                assert lookup(query, limited)["matches"] == (expected if i == 0 else [])
+                assert {r["case_id"] for r in lookup(query, limited)["matches"]} == {
+                    key
+                }
     finally:
         with superuser_engine.begin() as conn:
             conn.execute(

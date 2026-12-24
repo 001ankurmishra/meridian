@@ -1,11 +1,13 @@
+# ruff: noqa: E501
 """Investigation run tracking."""
 
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 
+from meridian.audit.audit_events import record_audit_event
 from meridian.orchestration.errors import InvestigationError
 
 
@@ -19,9 +21,30 @@ class InvestigationRunResult:
     started_at: datetime
 
 
+def assert_attempt(
+    conn: Connection, job_id: uuid.UUID | None, job_attempt: int | None
+) -> None:
+    """Fence stale workers at run admission and final report commit."""
+    if job_id is not None and not conn.scalar(
+        text("""
+        SELECT 1 FROM investigation_jobs WHERE job_id=:id AND attempt_count=:attempt
+          AND status='RUNNING' FOR UPDATE
+    """),
+        {"id": job_id, "attempt": job_attempt},
+    ):
+        raise InvestigationError("Investigation job attempt is no longer active")
+
+
 def create_investigation_run(
     engine: Engine,
     case_id: uuid.UUID,
+    actor_user_id: uuid.UUID | None = None,
+    *,
+    allow_followup: bool = False,
+    configuration_id: uuid.UUID | None = None,
+    policy_document_ids: list[uuid.UUID] | None = None,
+    job_id: uuid.UUID | None = None,
+    job_attempt: int | None = None,
 ) -> InvestigationRunResult:
     """Atomically start an OPEN case with no non-failed run.
 
@@ -49,13 +72,34 @@ def create_investigation_run(
             raise InvestigationError(f"Case {case_id} not found.")
         if case.status != "OPEN":
             raise InvestigationError(f"Case {case_id} is not OPEN.")
+        assert_attempt(conn, job_id, job_attempt)
         existing = conn.execute(
-            text("SELECT 1 FROM investigation_runs "
-                 "WHERE case_id = :cid AND status <> 'FAILED' LIMIT 1"),
+            text("""
+                SELECT investigation_run_id,status FROM investigation_runs r
+                WHERE case_id=:cid AND status <> 'FAILED'
+                AND NOT EXISTS (SELECT 1 FROM investigation_runs newer
+                    WHERE newer.supersedes_run_id=r.investigation_run_id AND
+                      newer.status <> 'FAILED')
+                ORDER BY started_at DESC
+            """),
             {"cid": case_id},
-        ).first()
-        if existing is not None:
-            raise InvestigationError("Case already has a non-failed investigation run.")
+        ).all()
+        supersedes = None
+        if existing:
+            if (
+                not allow_followup
+                or len(existing) != 1
+                or existing[0].status
+                not in (
+                    ("COMPLETE", "INCOMPLETE_INSUFFICIENT_EVIDENCE")
+                    if job_id
+                    else ("INCOMPLETE_INSUFFICIENT_EVIDENCE",)
+                )
+            ):
+                raise InvestigationError(
+                    "Case already has a non-failed investigation run."
+                )
+            supersedes = existing[0].investigation_run_id
         conn.execute(
             text(
                 """
@@ -65,14 +109,14 @@ def create_investigation_run(
                     status,
                     started_at,
                     created_at,
-                    completed_at
+                    completed_at, supersedes_run_id, configuration_id, policy_document_ids, job_id
                 ) VALUES (
                     :run_id,
                     :case_id,
                     'IN_PROGRESS',
                     :now,
                     :now,
-                    NULL
+                    NULL, :supersedes, :configuration, :policies, :job
                 )
                 """
             ),
@@ -80,8 +124,25 @@ def create_investigation_run(
                 "run_id": run_id,
                 "case_id": case_id,
                 "now": now,
+                "supersedes": supersedes,
+                "configuration": configuration_id,
+                "policies": policy_document_ids,
+                "job": job_id,
             },
         )
+
+        if actor_user_id is not None:
+            record_audit_event(
+                conn,
+                case_id=case_id,
+                actor_type="human",
+                actor_id=str(actor_user_id),
+                action="INVESTIGATION_STARTED",
+                input_summary={},
+                output_summary={},
+                occurred_at=now,
+                investigation_run_id=run_id,
+            )
 
     return InvestigationRunResult(
         investigation_run_id=run_id,

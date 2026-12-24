@@ -14,13 +14,18 @@ import { Problem } from "@/lib/client";
 import { eligible, complete, incomplete } from "@/lib/contracts";
 import { investigate, audit } from "@/features/actions";
 import { Runs } from "@/features/runs";
+import { IntakeSources } from "@/features/intake-sources";
+import { BankInvestigation } from "@/features/job-progress";
 export default function Investigation() {
-  const { user, id, state, update } = useCase(),
+  const { user } = useCase();
+  return user.bank_id ? <BankInvestigation /> : <LegacyInvestigation />;
+}
+function LegacyInvestigation() {
+  const { id, state, update, user } = useCase(),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(""),
     [show, setShow] = useState(false);
   const status = state.status;
-  const allowed = ["analyst", "senior_analyst"].includes(user.role);
   async function act(load: boolean) {
     setBusy(load ? "Loading agent runs…" : "Investigating…");
     setError("");
@@ -36,16 +41,16 @@ export default function Investigation() {
         });
         setShow(true);
       } else {
-        const { status } = await investigate(id);
+        const { status: resultStatus } = await investigate(id, !!user.bank_id && status === incomplete);
         update(
           {
-            status,
-            locked: status !== "FAILED",
+            status: resultStatus,
+            locked: resultStatus !== "FAILED",
             report: undefined,
             draft: undefined,
             audit: undefined,
           },
-          eligible(status) ? 1 : undefined,
+          eligible(resultStatus) ? 1 : undefined,
         );
       }
     } catch (e) {
@@ -103,14 +108,14 @@ export default function Investigation() {
         )}
         <ErrorMessage message={error} />
         <div className="line">
-          {allowed && (
+          {(
             <button
               className="primary"
-              disabled={!!busy || state.locked}
+              disabled={!!busy || (state.locked && !(user.bank_id && status === incomplete))}
               onClick={() => act(false)}
             >
               <Play />
-              {status === "FAILED" ? "Retry investigation" : "Investigate"}
+              {status === "FAILED" ? "Retry investigation" : user.bank_id && status === incomplete ? "Investigate again" : "Investigate"}
             </button>
           )}
           <Link className="button" href={"/cases/" + id + "/report"}>
@@ -121,6 +126,7 @@ export default function Investigation() {
         </div>
         {busy && <Loading>{busy}</Loading>}
       </section>
+      {user.bank_id && <IntakeSources id={id} />}
       <section className="card stack">
         <div className="split">
           <h2>Agent runs</h2>

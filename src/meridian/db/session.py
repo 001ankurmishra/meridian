@@ -1,15 +1,13 @@
 from collections.abc import Generator
-from functools import lru_cache
 
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from meridian.case_management.alert_intake import get_app_engine
+from meridian.identity.authentication import get_auth_engine
 
 
-@lru_cache()
 def get_runtime_engine() -> Engine:
-    return get_app_engine()
+    return get_auth_engine()
 
 
 def get_db() -> Generator[Session, None, None]:

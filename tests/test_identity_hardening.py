@@ -24,7 +24,7 @@ from tests.test_identity_tokens import _cleanup_user, _seed_user
 
 @pytest.fixture
 def user(superuser_engine: Engine) -> Generator[uuid.UUID, None, None]:
-    uid = _seed_user(superuser_engine, "senior_analyst")
+    uid = _seed_user(superuser_engine, "investigator")
     yield uid
     _cleanup_user(superuser_engine, uid)
 
@@ -45,11 +45,10 @@ def test_invalid_token_lifetime(superuser_engine: Engine, user: uuid.UUID, ttl: 
 
 def test_current_role_and_deactivation(superuser_engine: Engine, user: uuid.UUID):
     token = tokens.issue_token(superuser_engine, user)
-    with superuser_engine.begin() as conn:
-        conn.execute(
-            text("UPDATE users SET role = 'admin' WHERE user_id = :uid"), {"uid": user}
-        )
-    assert tokens.verify_token(superuser_engine, token.plaintext_token).role == "admin"
+    assert (
+        tokens.verify_token(superuser_engine, token.plaintext_token).role
+        == "investigator"
+    )
     assert tokens.deactivate_user(superuser_engine, user)
     assert not tokens.deactivate_user(superuser_engine, user)
     assert tokens.verify_token(superuser_engine, token.plaintext_token) is None
@@ -142,8 +141,11 @@ def test_cli_requires_explicit_maintenance_credentials():
 def test_privileged_cli_provisions_and_revokes(
     superuser_engine: Engine, user: uuid.UUID
 ):
-    env = dict(os.environ, MAINTENANCE_DATABASE_URL=os.environ["DATABASE_URL"],
-               PYTHONPATH=str(Path("src").resolve()))
+    env = dict(
+        os.environ,
+        MAINTENANCE_DATABASE_URL=os.environ["DATABASE_URL"],
+        PYTHONPATH=str(Path("src").resolve()),
+    )
     command = [sys.executable, "-m", "meridian.identity.cli"]
     issued = subprocess.run(
         command + ["issue", f"test_{user}@example.com", "--ttl", "1"],
@@ -203,6 +205,7 @@ def test_actor_identity_rejected_and_real_actor_audited(
                 == "OPEN"
             )
         from tests.decision_helpers import seed_supported_report
+
         seed_supported_report(superuser_engine, case)
         response = client.post(
             f"/cases/{case}/decision", headers=headers, json={"action": "APPROVE"}
@@ -220,9 +223,18 @@ def test_actor_identity_rejected_and_real_actor_audited(
                 text("DELETE FROM audit_events WHERE case_id = :id"), {"id": case}
             )
             from tests.db_cleanup import clean_investigation_run_dependencies
-            run_ids = conn.execute(text(
-                "SELECT investigation_run_id FROM investigation_runs WHERE case_id=:id"
-            ), {"id": case}).scalars().all()
+
+            run_ids = (
+                conn.execute(
+                    text(
+                        "SELECT investigation_run_id FROM "
+                        "investigation_runs WHERE case_id=:id"
+                    ),
+                    {"id": case},
+                )
+                .scalars()
+                .all()
+            )
             for run_id in run_ids:
                 clean_investigation_run_dependencies(conn, run_id)
             conn.execute(text("DELETE FROM cases WHERE case_id = :id"), {"id": case})

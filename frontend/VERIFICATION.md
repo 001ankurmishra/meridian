@@ -1,10 +1,10 @@
 # Meridian browser review
 
-The baseline is 3f50e4f. The maintainer approved the browser review. Phase 4 removed Streamlit in 53b30b3. No backend paths, schemas, roles, database migrations or agents changed.
+The baseline is 3f50e4f. The maintainer approved the browser review. Phase 4 removed Streamlit in 53b30b3. That browser migration did not change backend paths or schemas. T03/T04 subsequently added the bank identity and Investigator workflow.
 
 ## Browser check
 
-Open http://127.0.0.1:3000/overview with an existing senior analyst token for the local synthetic seed. Use the Token value, never the Token ID. Keep credentials out of screenshots and logs. The local workspace connects through Next.js to the demo API. Use mock mode for testing. Creating cases or confirming decisions writes to that database. The automated suite uses a separate disposable database.
+Follow the [two-bank demo guide](../docs/TWO_BANK_DEMO.md) for employee and SSO verification. The legacy single-bank smoke flow uses an Investigator development token at http://127.0.0.1:3000/overview. Use the Token value, never the Token ID. Keep credentials out of screenshots and logs. The local workspace connects through Next.js to the demo API. Use mock mode for testing. Creating cases or confirming decisions writes to that database. The automated suite uses a separate disposable database.
 
 1. Start the Guided demo. Check each step and verify that the flow pauses before spending a draft request. Open the report directly or click Generate draft. Check that the latter opens the report with an offline mock label.
 2. Check the case/run IDs, KYC source label, confidence, findings, evidence, prototype table, screening text and limitations. Navigate to Audit Trail, fetch history and expand technical details.
@@ -206,3 +206,17 @@ Compared with the 2026-12-21 Claude project folder, replace the ten documents be
 - docs/TESTING.md
 
 Add [ADR-0013](../docs/decisions/0013-investigation-workspace.md) and this verification guide. Include the unchanged [ADR-0007](../docs/decisions/0007-authentication-model.md) if you want the original authentication decision available alongside the browser extension. Do not upload environment files, tokens or database contents.
+
+
+## T05/T06 import verification
+
+See [the independent intake checks and browser commands](../docs/TWO_BANK_DEMO.md#independent-t06-verification-and-browser-reproduction).
+The new Chromium scenario passed Alder CSV, Birch XLSX, password/MFA,
+manual mapping correction, approved template reuse, completed history,
+case-source provenance, cross-bank report denial and the narrow viewport.
+The legacy suite passed 26 tests with two separately gated scenarios skipped.
+Vitest, ESLint, strict TypeScript and the production build passed.
+
+## T07/T08 integration verification
+
+The [new integration scenario](e2e/integrations.spec.ts) is independently gated. Follow the [two-bank guide](../docs/TWO_BANK_DEMO.md#browser-and-regression-reproduction) and run the wrapper from the repository root after building the frontend and running both independent API verifiers. It verifies credential issuance/revocation, actual configured and mapped bank retrieval, report coverage warnings, activity, bank-specific authentication and a mobile viewport. The original Chromium runner passed 26 checks and skips the three independently gated bank scenarios. The new integration Chromium run passed separately. Vitest passed 41 checks, strict TypeScript, ESLint and the production build passed.

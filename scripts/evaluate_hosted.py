@@ -14,10 +14,36 @@ from meridian.copilot.drafts import (
     Passage,
     generate_draft,
 )
-from meridian.copilot.hosted import PRIMARY, SECOND, HostedProvider, project
+from meridian.copilot.hosted import (
+    PRIMARY,
+    SECOND,
+    HostedProvider,
+    allowed,
+)
 
 ROOT = Path(__file__).resolve().parents[1] / "docs/evaluation/hosted"
 DIGEST = "edad88e7388494cec362a8ce978139e2c4bb860d01244210ba475190aa689423"
+LEGACY_LIMITATION = (
+    "Synthetic excerpts only. Other content omitted. "
+    "Review the complete report and its limitations."
+)
+
+
+def _valid_frozen_fixture(pkg: EvidencePackage) -> bool:
+    from dataclasses import replace
+
+    if (
+        pkg.policy_provenance is not None
+        or pkg.limitations != (LEGACY_LIMITATION,)
+        or len(pkg.passages) > 4
+        or any(x.confidence != "RECORDED" or not allowed(x) for x in pkg.passages)
+    ):
+        return False
+    unsigned = replace(pkg, package_hash="")
+    return (
+        len(unsigned.payload()) <= 3000
+        and pkg.package_hash == hashlib.sha256(unsigned.payload().encode()).hexdigest()
+    )
 
 
 def fixtures() -> list[tuple[EvidencePackage, set[str]]]:
@@ -46,10 +72,20 @@ def fixtures() -> list[tuple[EvidencePackage, set[str]]]:
             tuple(p["limitations"]),
             p["package_hash"],
         )
-        if pkg != project(pkg):
+        if not _valid_frozen_fixture(pkg):
             raise ValueError("Unapproved package")
         cases.append((pkg, set(row["required"])))
     return cases
+
+
+def require_checked_in_fixture(pkg: EvidencePackage, required: set[str]) -> None:
+    """Refuse anything other than an exact checked-in synthetic fixture package."""
+    approved = {
+        (item.package_hash, item.payload(), frozenset(req))
+        for item, req in fixtures()
+    }
+    if (pkg.package_hash, pkg.payload(), frozenset(required)) not in approved:
+        raise ValueError("Refusing non-checked-in synthetic fixture")
 
 
 def summarize(rows: list[dict[str, Any]], baseline: int) -> dict[str, Any]:
@@ -98,6 +134,8 @@ async def main() -> None:
     path = ROOT / (label + ".json")
     with path.open("x") as out:
         for i, (pkg, required) in enumerate(cases, 1):
+            if mode == "groq":
+                require_checked_in_fixture(pkg, required)
             provider = MockProvider() if mode == "mock" else HostedProvider(pkg)
             if isinstance(provider, HostedProvider):
                 while delay := provider.wait_seconds():

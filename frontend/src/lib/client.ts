@@ -1,10 +1,12 @@
 import { z } from "zod";
-export const identity = z.object({ user_id: z.uuid(), role: z.string() });
+export const identity = z.object({ user_id: z.uuid(), role: z.string(), bank_id: z.string().optional(), bank_name: z.string().optional(), email: z.string().optional(), entitlements: z.string().array().optional() });
 export type Identity = z.infer<typeof identity>;
 const advice: Record<number, string> = {
   401: "Credentials are missing, invalid, revoked or expired.",
-  403: "Your role is not authorized for this action.",
+  403: "You are not authorized for this action.",
   404: "The record is unavailable or you do not have access.",
+  409: "Review the current import state and validate again.",
+  413: "The file exceeds the upload limit.",
   422: "Check the supplied values and the current case state.",
   502: "The server returned an unexpected response.",
   503: "The service is unavailable.",
@@ -44,7 +46,7 @@ export async function request<T>(
   const id = r.headers.get("X-Request-ID");
   const suffix = id ? " Request ID: " + id : "";
   if (!r.ok) {
-    if (r.status === 401 && path !== "session")
+    if (r.status === 401 && path !== "session" && !path.startsWith("auth/"))
       window.dispatchEvent(
         new CustomEvent("expired", { detail: advice[401] + suffix }),
       );
@@ -57,7 +59,9 @@ export async function request<T>(
             ? "Ambiguous investigation history. Check the audit trail."
             : path.endsWith("/report") && r.status === 422
               ? "Report unavailable. Check evidence and investigation state."
-              : (advice[r.status] ?? "The operation could not be completed.");
+              : (path.startsWith("imports") || path.startsWith("integrations") || path.startsWith("settings")) && typeof value?.detail === "string"
+                ? value.detail
+                : (advice[r.status] ?? "The operation could not be completed.");
     throw new Problem(
       r.status,
       "HTTP " + r.status + " · " + message + suffix,
