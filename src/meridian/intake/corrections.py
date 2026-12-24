@@ -860,7 +860,7 @@ def detect_stale_sources(
                         "reason": "history_window_changed",
                     }
                     continue
-            if graph_scope is not None:
+            if graph_scope is not None and not bool(graph_scope.get("truncated")):
                 src_acct = str(p["source_account_id"]) if p["source_account_id"] is not None else ""
                 dst_acct = str(p["destination_account_id"]) if p["destination_account_id"] is not None else ""
                 if (
@@ -879,6 +879,15 @@ def detect_stale_sources(
                             "applied_version": int(p["applied_version"]),
                             "reason": "graph_as_of_crossed",
                         }
+            elif graph_scope is not None and bool(graph_scope.get("truncated")) and old_occ != new_occ:
+                hits[hit_key] = {
+                    "proposal_id": str(p["proposal_id"]),
+                    "kind": p["kind"],
+                    "external_id": p["external_id"],
+                    "internal_id": iid_str,
+                    "applied_version": int(p["applied_version"]),
+                    "reason": "graph_scope_truncated_occurred_at_changed",
+                }
             elif ran_graph and old_occ != new_occ:
                 hits[hit_key] = {
                     "proposal_id": str(p["proposal_id"]),

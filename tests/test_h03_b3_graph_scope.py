@@ -620,3 +620,150 @@ def test_b3_run_without_graph_scope_stales_on_any_occurred_at_correction(
     assert after.stale_source_notice is not None
     with pytest.raises(DecisionValidationError, match="Source data changed"):
         record_human_decision(app_role_engine, w["case_id"], actor, "APPROVE", reason="Blocked pre-v5")
+
+
+def test_s6_truncated_graph_scope_stales_on_any_occurred_at_correction(
+    app_role_engine: Engine, superuser_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actor, ctx, citation = _setup_env(superuser_engine, monkeypatch, app_role_engine)
+    alert_time = datetime(2026, 6, 15, 12, 0, tzinfo=timezone.utc)
+    w = _seed_multihop_world(app_role_engine, superuser_engine, ctx, alert_time)
+    p = w["p"]
+
+    run_id = _run_complete(app_role_engine, ctx, actor, w["case_id"], citation, alert_time)
+    # Mark graph_scope as truncated (simulating MAX_SUBGRAPH_NODES overflow on a COMPLETE run,
+    # e.g., an alert type where graph analysis is non-required).
+    with superuser_engine.begin() as conn:
+        details = conn.scalar(
+            text("SELECT details FROM investigation_report_context WHERE investigation_run_id=:r"),
+            {"r": run_id},
+        )
+        assert details["graph_scope"] is not None
+        details["graph_scope"]["truncated"] = True
+        conn.execute(
+            text("UPDATE investigation_report_context SET details=CAST(:d AS jsonb) WHERE investigation_run_id=:r"),
+            {"d": json.dumps(details), "r": run_id},
+        )
+    assert assemble_report(app_role_engine, run_id).stale_source_notice is None
+
+    # Correct an isolated transaction outside reachable_account_ids — must stale and block APPROVE/REJECT!
+    with app_role_engine.begin() as conn:
+        p_iso = propose_correction(
+            conn,
+            kind="transaction",
+            record=Transaction.model_validate(
+                {
+                    "external_id": f"{p}-T-ISO",
+                    "source_account_external_id": f"{p}-AISO1",
+                    "destination_account_external_id": f"{p}-AISO2",
+                    "amount": "90.00",
+                    "currency": "USD",
+                    "transaction_type": "TRANSFER",
+                    "occurred_at": (alert_time - timedelta(hours=2)).isoformat(),
+                }
+            ),
+            source="s6:trunc-test",
+            channel="file",
+            proposed_by=actor,
+        )
+        approve_and_apply_correction(conn, proposal_id=uuid.UUID(p_iso["proposal_id"]), reviewer_id=actor)
+    after = assemble_report(app_role_engine, run_id)
+    assert after.stale_source_notice is not None and after.stale_source_notice["stale"] is True
+    assert after.stale_source_notice["corrections"][0]["reason"] == "graph_scope_truncated_occurred_at_changed"
+    for act in ("APPROVE", "REJECT"):
+        with pytest.raises(DecisionValidationError, match="Source data changed"):
+            record_human_decision(app_role_engine, w["case_id"], actor, act, reason="Blocked truncated")
+
+
+def test_s6_real_truncated_star_blocks_approve_and_reject_on_excluded_neighbor(
+    app_role_engine: Engine, superuser_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actor, ctx, citation = _setup_env(superuser_engine, monkeypatch, app_role_engine)
+    alert_time = datetime(2026, 6, 15, 12, 0, tzinfo=timezone.utc)
+    p = f"S6T-{uuid.uuid4().hex[:5]}"
+    cust_rows = [{"external_id": f"{p}-C0", "full_name": "Star C0", "kyc_risk_rating": "LOW"}]
+    acct_rows = [{"external_id": f"{p}-A0", "customer_external_id": f"{p}-C0", "status": "active"}]
+    for i in range(1, 504):
+        cust_rows.append({"external_id": f"{p}-C{i}", "full_name": f"Star C{i}", "kyc_risk_rating": "LOW"})
+        acct_rows.append({"external_id": f"{p}-A{i}", "customer_external_id": f"{p}-C{i}", "status": "active"})
+    ingest_records(ctx, "customer", cust_rows, "s6:star")
+    ingest_records(ctx, "account", acct_rows, "s6:star")
+    tx_rows = [
+        {
+            "external_id": f"{p}-HIST",
+            "source_account_external_id": f"{p}-A0",
+            "destination_account_external_id": f"{p}-A1",
+            "amount": "100.00",
+            "currency": "USD",
+            "transaction_type": "TRANSFER",
+            "occurred_at": (alert_time - timedelta(days=5)).isoformat(),
+        }
+    ]
+    for i in range(1, 503):
+        tx_rows.append(
+            {
+                "external_id": f"{p}-E{i}",
+                "source_account_external_id": f"{p}-A0",
+                "destination_account_external_id": f"{p}-A{i}",
+                "amount": "200.00",
+                "currency": "USD",
+                "transaction_type": "TRANSFER",
+                "occurred_at": (alert_time - timedelta(days=1)).isoformat(),
+            }
+        )
+    t_res = ingest_records(ctx, "transaction", tx_rows, "s6:star")
+    tx_map = {r["external_id"]: uuid.UUID(r["internal_id"]) for r in t_res["records"]}
+    with superuser_engine.connect() as conn:
+        c0_id = conn.scalar(text("SELECT internal_id FROM intake_records WHERE kind='customer' AND external_id=:x"), {"x": f"{p}-C0"})
+        all_accts = {r[0]: str(r[1]) for r in conn.execute(text("SELECT external_id, internal_id FROM intake_records WHERE kind='account'")).all()}
+    # custom_unknown does NOT require graph analysis -> run completes COMPLETE even when truncated!
+    created = create_alert_and_case(app_role_engine, c0_id, "custom_unknown", ["s6-trunc"], transaction_id=tx_map[f"{p}-E1"])
+    run_id = _run_complete(app_role_engine, ctx, actor, created.case_id, citation, alert_time - timedelta(days=1))
+    rep = assemble_report(app_role_engine, run_id)
+    gs = rep.report_context["graph_scope"]
+    assert gs["truncated"] is True
+    reachable = set(gs["reachable_account_ids"])
+    excluded = [f"{p}-A{i}" for i in range(1, 503) if all_accts[f"{p}-A{i}"] not in reachable]
+    assert excluded, "Expected at least one 1-hop account excluded by MAX_SUBGRAPH_NODES truncation"
+    ingest_records(
+        ctx,
+        "transaction",
+        [
+            {
+                "external_id": f"{p}-EXCL-FUT",
+                "source_account_external_id": excluded[0],
+                "destination_account_external_id": f"{p}-A503",
+                "amount": "333.00",
+                "currency": "USD",
+                "transaction_type": "TRANSFER",
+                "occurred_at": (alert_time + timedelta(days=5)).isoformat(),
+            }
+        ],
+        "s6:star",
+    )
+    with app_role_engine.begin() as conn:
+        prop = propose_correction(
+            conn,
+            kind="transaction",
+            record=Transaction.model_validate(
+                {
+                    "external_id": f"{p}-EXCL-FUT",
+                    "source_account_external_id": excluded[0],
+                    "destination_account_external_id": f"{p}-A503",
+                    "amount": "333.00",
+                    "currency": "USD",
+                    "transaction_type": "TRANSFER",
+                    "occurred_at": (alert_time - timedelta(hours=3)).isoformat(),
+                }
+            ),
+            source="s6:star",
+            channel="file",
+            proposed_by=actor,
+        )
+        approve_and_apply_correction(conn, proposal_id=uuid.UUID(prop["proposal_id"]), reviewer_id=actor)
+    after = assemble_report(app_role_engine, run_id)
+    assert after.stale_source_notice is not None
+    assert after.stale_source_notice["corrections"][0]["reason"] == "graph_scope_truncated_occurred_at_changed"
+    for act in ("APPROVE", "REJECT"):
+        with pytest.raises(DecisionValidationError, match="Source data changed"):
+            record_human_decision(app_role_engine, created.case_id, actor, act, reason="Blocked real star")
