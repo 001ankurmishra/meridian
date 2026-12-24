@@ -87,6 +87,13 @@ def _cleanup(superuser_engine: Engine) -> None:
         conn.execute(text("DELETE FROM customers"))
         conn.execute(text("DELETE FROM watchlist_entries"))
         conn.execute(text("DELETE FROM investigation_configurations WHERE version > 1"))
+        conn.execute(
+            text(
+                "INSERT INTO investigation_configurations(version, parameters, active) "
+                "SELECT 1, '{}'::jsonb, true "
+                "WHERE NOT EXISTS (SELECT 1 FROM investigation_configurations WHERE version = 1)"
+            )
+        )
         conn.execute(text("UPDATE investigation_configurations SET active = true WHERE version = 1"))
     cleanup_reference_sources(superuser_engine)
 

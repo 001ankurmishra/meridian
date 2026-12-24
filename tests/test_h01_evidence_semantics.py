@@ -82,6 +82,13 @@ def _cleanup(superuser_engine: Engine) -> None:
         conn.execute(text("DELETE FROM accounts"))
         conn.execute(text("DELETE FROM customers"))
         conn.execute(text("DELETE FROM investigation_configurations WHERE version > 1"))
+        conn.execute(
+            text(
+                "INSERT INTO investigation_configurations(version, parameters, active) "
+                "SELECT 1, '{}'::jsonb, true "
+                "WHERE NOT EXISTS (SELECT 1 FROM investigation_configurations WHERE version = 1)"
+            )
+        )
         conn.execute(text("UPDATE investigation_configurations SET active = true WHERE version = 1"))
     cleanup_reference_sources(superuser_engine)
 
@@ -336,7 +343,8 @@ def test_connector_disabled_broken_partial_and_disabled_primary_check(
         conn.execute(
             text(
                 "INSERT INTO investigation_configurations(configuration_id, version, parameters, employee_id, active) "
-                "VALUES (:id, 2, CAST(:p AS jsonb), :emp, true)"
+                "SELECT :id, COALESCE(MAX(version), 0) + 1, CAST(:p AS jsonb), :emp, true "
+                "FROM investigation_configurations"
             ),
             {"id": cfg_id, "p": json.dumps(disabled), "emp": actor},
         )

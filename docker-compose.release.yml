@@ -1,0 +1,20 @@
+# Release overlay: strips all host source/migration/script bind mounts so
+# containers run strictly from the built image contents.
+#
+# Usage:
+#   docker compose --env-file .env.banks \
+#     -f docker-compose.yml -f docker-compose.banks.yml -f docker-compose.release.yml \
+#     up -d --build
+services:
+  app:
+    volumes: !override
+      - draft_quota:/home/meridian/.meridian
+  maintenance:
+    volumes: !reset []
+  worker:
+    volumes: !override
+      - draft_quota:/home/meridian/.meridian
+  bank-api-a:
+    volumes: !reset []
+  bank-api-b:
+    volumes: !reset []
