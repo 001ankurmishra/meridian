@@ -191,6 +191,35 @@ def test_m02_bounded_sql_walk_parity_and_no_full_table_scan(
         sg_trunc = get_bounded_subgraph(app_role_engine, star_root, max_hops=2, as_of=base_time)
         assert sg_trunc.truncated is True
         assert len(sg_trunc.node_entity_ids) == MAX_SUBGRAPH_NODES
+        # Repeated truncated runs must be deterministic (unlike Python set order)
+        sg_trunc_repeat = get_bounded_subgraph(app_role_engine, star_root, max_hops=2, as_of=base_time)
+        assert sg_trunc_repeat == sg_trunc
+
+        # Part C: Edge-cap truncation parity (2,005 parallel edges between 2 nodes)
+        ea, eb = uuid.uuid4(), uuid.uuid4()
+        parallel_rids = sorted(uuid.uuid4() for _ in range(MAX_SUBGRAPH_EDGES + 5))
+        with superuser_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO entities(entity_id, entity_type, reference_id) "
+                    "VALUES (:a, 'account', :a), (:b, 'account', :b)"
+                ),
+                {"a": ea, "b": eb},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO graph_relationships("
+                    "relationship_id, source_entity_id, target_entity_id, "
+                    "relationship_type, weight, first_observed_at, last_observed_at, created_at) "
+                    "SELECT r, :a, :b, 'TRANSACTED_WITH', 1, :t, :t, now() "
+                    "FROM unnest(CAST(:rids AS uuid[])) AS r"
+                ),
+                {"a": ea, "b": eb, "rids": parallel_rids, "t": base_time - timedelta(days=1)},
+            )
+        sg_edge_trunc = get_bounded_subgraph(app_role_engine, ea, max_hops=2, as_of=base_time)
+        assert sg_edge_trunc.truncated is True
+        assert len(sg_edge_trunc.relationship_ids) == MAX_SUBGRAPH_EDGES
+        assert sg_edge_trunc.relationship_ids == tuple(parallel_rids[:MAX_SUBGRAPH_EDGES])
 
         # Verify bounded walk does NOT call _build_digraph (full-table load)
         with patch("meridian.agents.graph.subgraph._build_digraph", side_effect=AssertionError("full table scan!")):
