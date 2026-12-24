@@ -17,7 +17,7 @@ test("same name keeps separate customers and all their cases", async ({
     ids.push(creation.parse(await created.json()).case_id);
   }
   await login(page);
-  const input = page.getByRole("searchbox");
+  const input = page.getByRole("searchbox", { name: "Search by case ID or customer name" });
   await input.fill(process.env.SEARCH_NAME!.toLowerCase());
   await input.press("Enter");
   const dialog = page.getByRole("dialog");
