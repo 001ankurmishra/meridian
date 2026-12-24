@@ -6,8 +6,6 @@ export PYTHONPATH=src LLM_PROVIDER=mock LLM_API_KEY='' HF_HUB_OFFLINE=1
 : "${DATABASE_URL:?Export the host demo DATABASE_URL from TWO_BANK_DEMO.md}"
 : "${DIRECTORY_DATABASE_URL:?Export the host bank directory URL}"
 : "${BANK_DATABASE_URLS:?Export the host bank runtime URLs}"
-: "${MERIDIAN_MFA_KEY:=$(.venv/bin/python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')}"
-export MERIDIAN_MFA_KEY
 : "${MERIDIAN_CONNECTOR_KEYS:=$(.venv/bin/python -c 'import json; from cryptography.fernet import Fernet; print(json.dumps({"bank-a":[Fernet.generate_key().decode()],"bank-b":[Fernet.generate_key().decode()]}))')}"
 export MERIDIAN_CONNECTOR_KEYS
 export MERIDIAN_CONNECTOR_DEV_ORIGINS='{"bank-a":["http://127.0.0.1:8911"],"bank-b":["http://127.0.0.1:8912"]}'

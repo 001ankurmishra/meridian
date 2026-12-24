@@ -88,7 +88,6 @@ def h05_env(
         "BANK_DATABASE_URLS",
         json.dumps({"bank-a": app_url, "bank-b": app_url}),
     )
-    monkeypatch.setenv("MERIDIAN_MFA_KEY", Fernet.generate_key().decode())
     monkeypatch.setenv(
         "MERIDIAN_CONNECTOR_KEYS",
         json.dumps(

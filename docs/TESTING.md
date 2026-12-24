@@ -316,6 +316,6 @@ See [V1.1 tracker](V1_1_REMEDIATION.md), [C01 Slice 1 probe receipts](verificati
 ### V1.1 Slice 6–7 unified runner and benchmark
 
 - `pyproject.toml` configures `testpaths = ["tests"]` and `norecursedirs = ["scratch", "frontend", ".venv"]`, so bare `pytest` skips `scratch/`.
-- `scripts/verify-all.sh` runs Ruff, strict mypy, frontend lint/typecheck/Vitest/build, full `pytest`, legacy Chromium (`PYTHONPATH=src`), all 5 two-bank Playwright specs (`final-workspace`, `integrations`, `config-jobs`, `intake`, `banks`, with Docker worker pause/restore trap and 30s TOTP waits), the C01 recipient probe into `docs/verification/v1_1/${MERIDIAN_VERIFY_TAG:-S6}/`, `scripts/check_docs.py`, `gitleaks`, and `git diff --check`.
+- `scripts/verify-all.sh` runs Ruff, strict mypy, frontend lint/typecheck/Vitest/build, full `pytest`, legacy Chromium (`PYTHONPATH=src`), all 5 two-bank Playwright specs (`final-workspace`, `integrations`, `config-jobs`, `intake`, `banks`, with Docker worker pause/restore trap; TOTP waits removed post-V1.1), the C01 recipient probe into `docs/verification/v1_1/${MERIDIAN_VERIFY_TAG:-S6}/`, `scripts/check_docs.py`, `gitleaks`, and `git diff --check`.
 - `scripts/benchmark_m02.py` reproduces the apples-to-apples graph loading benchmark (old full-table `_build_digraph` BFS vs bounded SQL walk) on identical seeded graphs.
 - See [FINAL_REVIEW_V1_1.MD](FINAL_REVIEW_V1_1.MD) for the full 26-scenario matrix and latest results.

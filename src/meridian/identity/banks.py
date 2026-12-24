@@ -56,16 +56,6 @@ def validate_bank_mode_startup() -> None:
             "Startup validation failed: BANK_DATABASE_URLS missing or invalid"
         ) from None
 
-    mfa_key = os.environ.get("MERIDIAN_MFA_KEY", "")
-    try:
-        if not mfa_key:
-            raise ValueError
-        Fernet(mfa_key.encode())
-    except Exception:
-        raise RuntimeError(
-            "Startup validation failed: MERIDIAN_MFA_KEY missing or invalid"
-        ) from None
-
     try:
         rings = json.loads(os.environ.get("MERIDIAN_CONNECTOR_KEYS", ""))
         if not isinstance(rings, dict) or not rings:

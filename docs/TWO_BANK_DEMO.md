@@ -161,7 +161,7 @@ application table grants and revokes its shared application access.
 Each bank runtime credential can connect only to its corresponding demo bank
 among the two banks. The directory has its own limited runtime role.
 The maintenance command inserts source fixtures and linked alerts. Directory
-records contain identities, password hashes, encrypted MFA secrets, SSO subject
+records contain identities, password hashes, unused legacy MFA columns (MFA removed post-V1.1), SSO subject
 bindings and hashed sessions. Investigation data remains in the bank databases.
 
 ### Repeatability and scoped reset
@@ -251,16 +251,15 @@ the normal password flow is:
 1. An authorized maintenance operator approves the employee for their bank.
 2. The operator sends an expiring invitation to that employee's work email.
 3. Choose **Enroll using bank invitation**. Enter the invitation and a password
-   of at least 12 characters. Add the displayed setup key to a TOTP
-   authenticator, then confirm its code.
-4. Sign in using work email, password and a fresh authenticator code.
+   of at least 12 characters. Enrollment completes in one step.
+4. Sign in using work email and password. (TOTP/authenticator MFA was removed after V1.1.)
 5. Use **Shared investigation history**, **Case Intake**, the guided demo,
    investigation and report screens. Download the JSON report from the report
    screen. Review decisions remain optional and evidence-gated.
 
 For the four fictional addresses, the following local helper simulates
 delivery of bank-authorized invitations and enrolls them via the real API.
-It generates distinct passwords and MFA secrets and keeps them in
+It generates distinct passwords and keeps them in
 `.env.demo-employees.json` with owner-only permissions. It preserves
 existing enrolled accounts and refuses to replace missing credentials.
 
@@ -278,8 +277,7 @@ export PYTHONPATH=src
 ```
 
 Use `samir@alder.example` and `omar@birch.example` to test collaboration
-with the other employee. Each TOTP code is single-use; wait for the next
-30-second window before reusing an account. Sign-out revokes the directory
+with the other employee. Sign-out revokes the directory
 session and clears the encrypted workspace cookie.
 
 For individual enrollment, the maintenance-only command is
@@ -764,7 +762,7 @@ Open [Meridian](http://127.0.0.1:3000/overview); the API health endpoint is [her
 .venv/bin/python scripts/demo-employees.py --show mila@birch.example
 ```
 
-Sign in with the displayed work email/password/one-time authenticator code. For same-bank sharing use the separately enrolled `samir@alder.example` or `omar@birch.example`. Sign out between banks. Codes are single-use and rotate every 30 seconds.
+Sign in with the displayed work email and password. For same-bank sharing use the separately enrolled `samir@alder.example` or `omar@birch.example`. Sign out between banks. (TOTP/authenticator MFA was removed after V1.1.)
 
 In the dashboard, choose New investigation and use the seeded example, or choose Data imports and upload a sample file. Review the detected mapping, validate and confirm. Alder uses `samples/intake/alder/alerts.csv` and Birch uses `samples/intake/birch/alerts.xlsx`. Files containing existing alert IDs deduplicate. To demonstrate a new automatic investigation, copy one alert row and provide a fresh external alert ID before uploading. Open the investigation, follow its background stage, open Notifications after completion, and review the report from its linked investigation. Use Download printable report for the human-readable export or Download report for JSON. Report history provides the pinned configuration and policy versions. A different verified colleague within the same bank can open the same case ID. The other bank receives HTTP 404.
 

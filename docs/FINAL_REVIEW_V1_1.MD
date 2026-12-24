@@ -1,6 +1,8 @@
 # Meridian V1.1 Final Review (Self-Assessment)
 
 > **Important disclosure:** This document is a **self-assessment written by the implementing agent** on branch `v1.1-remediation` (2026-12-24, Alembic head `b709c1202222`). It is **not an independent security, compliance, model-risk, or usability review**. All verification used fictional synthetic data and `LLM_PROVIDER=mock`. **No production readiness, regulatory compliance, WCAG conformance, or AML detection-effectiveness claim is made.**
+>
+> **Post-V1.1 update (2026-12-24, branch `remove-totp-mfa`):** TOTP/authenticator MFA was removed by explicit operator decision. Email + password login and OIDC SSO remain, along with password rules, per-email/IP rate limits, 5-failure lockout, and login audit (`method="password"`). Re-enabling MFA (or enforcing IdP MFA) is mandatory before any real-bank pilot. The Auth, isolation & secrets score below was lowered accordingly.
 
 ## 1. Executive summary
 
@@ -102,7 +104,7 @@ Earlier Slice 6 audits (no dependency changes in Slice 7): `.venv/bin/pip-audit`
 
 | # | Scenario | Automated test / receipt |
 |---:|---|---|
-| 1 | Two-bank auth (password/MFA & OIDC) | `frontend/e2e/banks.spec.ts` |
+| 1 | Two-bank auth (email + password & OIDC; MFA removed post-V1.1) | `frontend/e2e/banks.spec.ts` |
 | 2 | Same-bank collaboration (colleague read/review) | `frontend/e2e/final-workspace.spec.ts`, `frontend/e2e/banks.spec.ts` |
 | 3 | Cross-bank rejection | `frontend/e2e/banks.spec.ts`, `frontend/e2e/integrations.spec.ts`, `tests/test_h04_control_plane.py::test_h04_every_admin_route_entitlement_and_cross_bank_matrix` |
 | 4 | Manual, file, API, and connector intake channels | `tests/test_c01_subject_integrity.py::test_intake_direction_matrix`, `frontend/e2e/intake.spec.ts`, `frontend/e2e/integrations.spec.ts` |
@@ -137,7 +139,7 @@ Earlier Slice 6 audits (no dependency changes in Slice 7): `.venv/bin/pip-audit`
 
 ## 10. Pilot requirements & roadmap
 
-- **Required before any real-bank pilot:** independent security & pen-test review, four-eyes approval for corrections/settings/connectors, separate auth/app/worker workloads & clusters, managed KMS/vault with automated rotation, PostgreSQL & ingress TLS, WORM audit sink with scheduled purge/legal hold, per-tenant backup/restore drill, institutional data-classification & provider DPA agreements, external alerting/metrics, calibrated model-risk review on bank-authorized data, and live CI verification after push.
+- **Required before any real-bank pilot:** **re-enable MFA (or enforce IdP MFA via SSO) — TOTP MFA was removed after V1.1**, independent security & pen-test review, four-eyes approval for corrections/settings/connectors, separate auth/app/worker workloads & clusters, managed KMS/vault with automated rotation, PostgreSQL & ingress TLS, WORM audit sink with scheduled purge/legal hold, per-tenant backup/restore drill, institutional data-classification & provider DPA agreements, external alerting/metrics, calibrated model-risk review on bank-authorized data, and live CI verification after push.
 - **Engineering roadmap:** incoming-transaction analysis, H02 source namespaces/authority precedence & additional correctable types, async policy embedding queue, idle engine eviction, edge-endpoint index, circuit breaker & egress telemetry, distributed AI quota store, and task-based accessibility/usability evaluation.
 
 ## 11. Readiness scores by category (self-assessment, prototype/demo scale)
@@ -146,7 +148,7 @@ Earlier Slice 6 audits (no dependency changes in Slice 7): `.venv/bin/pip-audit`
 |---|---:|---|
 | Evidence & subject integrity (`C01`, `H01`, `H03`, `M01`) | `4 / 5` | Strong deterministic gates, snapshot v5, and conservative truncation; incoming analysis & unmapped edges remain open |
 | Record lifecycle & provenance (`H02`) | `3 / 5` | Versioning, monotonicity, frozen reports, and SECURITY DEFINER guards work; no four-eyes, source namespaces, or full type coverage |
-| Auth, isolation & secrets (`H04`, `H05`, `H06`, `H08`) | `3.5 / 5` | Bank-scoped DB roles, startup validation, SSRF guards, and throttles verified locally; shared app/worker boundary, KMS, and TLS are external |
+| Auth, isolation & secrets (`H04`, `H05`, `H06`, `H08`) | `2.5 / 5` | Bank-scoped DB roles, startup validation, SSRF guards, password rules, rate limits, and lockout work; **lowered from `3.5 / 5` because TOTP/authenticator MFA was removed after V1.1** (password-only for non-SSO accounts). Shared app/worker boundary, KMS, and TLS remain external |
 | Audit, retention & governance (`H07`, `H09`) | `3 / 5` | Atomic audits, export tracking, and abandon/expiry work; WORM sink, legal hold, DLP, and DPAs are external |
 | AI safety & grounding (`M04`) | `4 / 5` | `meridian-hosted-extractive-v2` strictly bounds templates and excludes policy/watchlist/beneficiary text; `interpretation` caveat omitted |
 | Reliability, scale & ops (`M02`, `M03`, `M05`) | `3.5 / 5` | Bounded SQL walk (`10x–29x` faster), per-bank threads, heartbeats, `/ready`, and `5s/8s` deadlines; no alerting, circuit breaker, or endpoint index |

@@ -1,5 +1,4 @@
 import { test, expect, Page } from "@playwright/test";
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 const enabled = process.env.MERIDIAN_BANKS_E2E === "1";
@@ -8,13 +7,9 @@ test.use({ baseURL: "http://127.0.0.1:3001" });
 
 async function passwordSignIn(page: Page, email: string) {
   const credentials = JSON.parse(readFileSync("../.env.demo-employees.json", "utf8"));
-  const code = execFileSync("../.venv/bin/python", ["-c",
-    "import json,pyotp,sys; print(pyotp.TOTP(json.load(open('../.env.demo-employees.json'))[sys.argv[1]]['secret']).now())",
-    email], { encoding: "utf8" }).trim();
   await page.goto("/overview");
   await page.getByLabel("Work email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(credentials[email].password);
-  await page.getByLabel("Authenticator code").fill(code);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 }

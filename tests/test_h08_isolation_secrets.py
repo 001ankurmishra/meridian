@@ -113,7 +113,6 @@ def test_h08_bank_mode_startup_validation_rejects_missing_or_malformed_config(
                 }
             ),
         )
-        monkeypatch.setenv("MERIDIAN_MFA_KEY", Fernet.generate_key().decode())
         monkeypatch.setenv(
             "MERIDIAN_CONNECTOR_KEYS",
             json.dumps({"bank-a": [key_a], "bank-b": [key_b]}),
@@ -132,13 +131,6 @@ def test_h08_bank_mode_startup_validation_rejects_missing_or_malformed_config(
     monkeypatch.setenv("BANK_DATABASE_URLS", "not-json")
     with pytest.raises(RuntimeError, match="BANK_DATABASE_URLS"):
         banks.validate_bank_mode_startup()
-
-    # Missing or invalid MERIDIAN_MFA_KEY (must never leak value in message)
-    set_valid()
-    monkeypatch.setenv("MERIDIAN_MFA_KEY", "bad-secret-value-12345")
-    with pytest.raises(RuntimeError, match="MERIDIAN_MFA_KEY") as exc:
-        banks.validate_bank_mode_startup()
-    assert "bad-secret-value-12345" not in str(exc.value)
 
     # Shared or malformed MERIDIAN_CONNECTOR_KEYS
     set_valid()

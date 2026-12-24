@@ -1,4 +1,4 @@
-"""Local demo verification for password MFA, collaboration and test-provider OIDC."""
+"""Local demo verification for password login, collaboration and test-provider OIDC."""
 
 import argparse
 import json
@@ -6,13 +6,11 @@ import os
 import secrets
 import subprocess
 import sys
-import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
-import pyotp
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
@@ -41,24 +39,11 @@ def header(token):
 
 
 def password_login(email, account):
-    with admin.connect() as conn:
-        previous = conn.scalar(
-            text(
-                "SELECT mfa_counter FROM employee_credentials JOIN bank_memberships "
-                "USING(identity_id) WHERE email=:email"
-            ),
-            {"email": email},
-        )
-    # TOTP codes may be used only once across independent clients.
-    while int(time.time()) // 30 <= previous:
-        time.sleep(1)
-    code = pyotp.TOTP(account["secret"]).now()
-    body = {"email": email, "password": account["password"], "code": code}
+    body = {"email": email, "password": account["password"]}
     result = api.post("/auth/login", json=body)
     assert result.status_code == 200, result.text
     token = result.json()["token"]
     issued.append(token)
-    assert api.post("/auth/login", json=body).status_code == 401
     return token
 
 
@@ -204,22 +189,16 @@ try:
     setup = api.post(
         "/auth/enroll", json={"invitation": invitation, "password": password}
     )
-    setup.raise_for_status()
-    secret = setup.json()["secret"]
-    code = pyotp.TOTP(secret).at(int(time.time()) - 30)
+    assert setup.status_code == 200, setup.text
+    assert setup.json() == {"enrolled": True}
+    # Invitation cannot be reused after enrollment completes.
     assert (
         api.post(
-            "/auth/enroll/confirm", json={"invitation": invitation, "code": code}
-        ).status_code
-        == 200
-    )
-    assert (
-        api.post(
-            "/auth/enroll/confirm", json={"invitation": invitation, "code": code}
+            "/auth/enroll", json={"invitation": invitation, "password": password}
         ).status_code
         == 401
     )
-    token = password_login(test_email, {"password": password, "secret": secret})
+    token = password_login(test_email, {"password": password})
     subject = "test-deactivated-" + test_identity.hex
     maintenance(
         "bind-oidc",
@@ -237,18 +216,14 @@ try:
     assert (
         api.post(
             "/auth/login",
-            json={
-                "email": test_email,
-                "password": password,
-                "code": pyotp.TOTP(secret).now(),
-            },
+            json={"email": test_email, "password": password},
         ).status_code
         == 401
     )
     oidc_login("bank-a", subject, valid=False)
     print(
-        "PASS: four password/MFA accounts, replay "
-        "rejection, shared reports/drafts/history, "
+        "PASS: four password accounts, "
+        "shared reports/drafts/history, "
         "bank-scoped integrations, both OIDC banks, "
         "unapproved subjects, logout, expiry, deactivation"
     )

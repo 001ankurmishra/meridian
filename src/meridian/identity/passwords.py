@@ -1,14 +1,15 @@
-"""Bank-approved work-email enrollment, scrypt passwords and replay-safe TOTP."""
+"""Bank-approved work-email enrollment and scrypt password authentication.
+
+TOTP/authenticator MFA was removed after V1.1 by operator decision. Existing
+``mfa_secret`` / ``mfa_counter`` columns remain unused in the directory schema.
+"""
 
 import hashlib
 import hmac
-import os
 import secrets
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-import pyotp
-from cryptography.fernet import Fernet
 from sqlalchemy import Connection, text
 
 from meridian.identity.banks import directory_engine
@@ -60,23 +61,6 @@ def password_matches(password: str, stored: str | None) -> bool:
     )
 
 
-def _cipher() -> Fernet:
-    return Fernet(os.environ["MERIDIAN_MFA_KEY"].encode())
-
-
-def _counter(secret: str, code: str, previous: int) -> int | None:
-    if len(code) != 6 or not code.isascii() or not code.isdigit():
-        return None
-    counter = int(datetime.now(timezone.utc).timestamp()) // 30
-    totp = pyotp.TOTP(secret)
-    for candidate in (counter, counter - 1, counter + 1):
-        if candidate > previous and hmac.compare_digest(
-            totp.generate_otp(candidate), code
-        ):
-            return candidate
-    return None
-
-
 def invite_row(conn: Connection, invitation: str):  # type: ignore[no-untyped-def]
     return (
         conn.execute(
@@ -94,31 +78,28 @@ def invite_row(conn: Connection, invitation: str):  # type: ignore[no-untyped-de
     )
 
 
-def begin_enrollment(invitation: str, password: str) -> dict[str, str] | None:
+def begin_enrollment(invitation: str, password: str) -> bool:
     hashed = password_hash(password)
     with directory_engine().begin() as conn:
         row = invite_row(conn, invitation)
         if row is None:
-            return None
-        secret = pyotp.random_base32()
+            return False
         conn.execute(
             text(
                 "UPDATE employee_credentials SET password_hash=:password, "
-                "mfa_secret=:secret, failures=0, "
-                "locked_until=NULL WHERE identity_id=:id"
+                "enrolled=true, invite_hash=NULL, invite_expires=NULL, "
+                "failures=0, locked_until=NULL WHERE identity_id=:id"
             ),
-            {
-                "password": hashed,
-                "secret": _cipher().encrypt(secret.encode()).decode(),
-                "id": row["identity_id"],
-            },
+            {"password": hashed, "id": row["identity_id"]},
         )
-        return {
-            "secret": secret,
-            "uri": pyotp.TOTP(secret).provisioning_uri(
-                name=row["email"], issuer_name="Meridian"
-            ),
-        }
+        conn.execute(
+            text("UPDATE bank_memberships SET is_verified=true WHERE identity_id=:id"),
+            {"id": row["identity_id"]},
+        )
+        audit_identity(
+            conn, row["identity_id"], "EMAIL_PASSWORD_ENROLLED", str(row["identity_id"])
+        )
+        return True
 
 
 def _failed(conn: Connection, identity_id: UUID, failures: int) -> None:
@@ -139,43 +120,7 @@ def _failed(conn: Connection, identity_id: UUID, failures: int) -> None:
     )
 
 
-def confirm_enrollment(invitation: str, code: str) -> bool:
-    with directory_engine().begin() as conn:
-        row = invite_row(conn, invitation)
-        if row is None or not row["mfa_secret"]:
-            return False
-        now = datetime.now(timezone.utc)
-        if row["locked_until"] and row["locked_until"] > now:
-            return False
-        failures = 0 if row["locked_until"] else row["failures"]
-        counter = _counter(
-            _cipher().decrypt(row["mfa_secret"].encode()).decode(),
-            code,
-            row["mfa_counter"],
-        )
-        if counter is None:
-            _failed(conn, row["identity_id"], failures + 1)
-            return False
-        conn.execute(
-            text(
-                "UPDATE employee_credentials SET enrolled=true, invite_hash=NULL, "
-                "invite_expires=NULL, mfa_counter=:counter, "
-                "failures=0, locked_until=NULL "
-                "WHERE identity_id=:id"
-            ),
-            {"counter": counter, "id": row["identity_id"]},
-        )
-        conn.execute(
-            text("UPDATE bank_memberships SET is_verified=true WHERE identity_id=:id"),
-            {"id": row["identity_id"]},
-        )
-        audit_identity(
-            conn, row["identity_id"], "EMAIL_MFA_ENROLLED", str(row["identity_id"])
-        )
-        return True
-
-
-def login(email: str, password: str, code: str) -> str | None:
+def login(email: str, password: str) -> str | None:
     normalized = email.strip().lower()
     email_digest = hashlib.sha256(normalized.encode()).hexdigest()
     # Consume per-email budget BEFORE querying credentials or running scrypt.
@@ -232,14 +177,7 @@ def login(email: str, password: str, code: str) -> str | None:
             )
             return None
         failures = 0 if row["locked_until"] else row["failures"]
-        counter = None
-        if valid:
-            counter = _counter(
-                _cipher().decrypt(row["mfa_secret"].encode()).decode(),
-                code,
-                row["mfa_counter"],
-            )
-        if not valid or counter is None:
+        if not valid:
             new_failures = failures + 1
             _failed(conn, row["identity_id"], new_failures)
             audit_identity(
@@ -252,10 +190,10 @@ def login(email: str, password: str, code: str) -> str | None:
             return None
         conn.execute(
             text(
-                "UPDATE employee_credentials SET mfa_counter=:counter, failures=0, "
+                "UPDATE employee_credentials SET failures=0, "
                 "locked_until=NULL WHERE identity_id=:id"
             ),
-            {"counter": counter, "id": row["identity_id"]},
+            {"id": row["identity_id"]},
         )
         if row["password_hash"].startswith("scrypt:"):
             conn.execute(
@@ -266,4 +204,4 @@ def login(email: str, password: str, code: str) -> str | None:
                 {"hash": password_hash(password), "id": row["identity_id"]},
             )
         reset_rate_bucket(conn, "login-email", normalized)
-        return issue_session(conn, row["identity_id"], "password_mfa")
+        return issue_session(conn, row["identity_id"], "password")

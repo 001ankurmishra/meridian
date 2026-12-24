@@ -103,8 +103,6 @@ function Login({
   const [providers, setProviders] = useState<string[] | null>(null);
   const [legacy, setLegacy] = useState(false);
   const [enrolling, setEnrolling] = useState(false);
-  const [mfaSecret, setMfaSecret] = useState("");
-  const [invitation, setInvitation] = useState("");
   const [bank, setBank] = useState("");
   useEffect(() => {
     request("auth/providers", z.array(z.string()))
@@ -123,21 +121,15 @@ function Login({
           try {
             if (legacy) {
               onLogin(await request("session", identity, "POST", undefined, String(values.get("token")).trim()));
-            } else if (enrolling && !mfaSecret) {
-              const invite = String(values.get("invitation")).trim();
-              const result = await request("auth/enroll", z.object({ secret: z.string(), uri: z.string() }),
-                "POST", { invitation: invite, password: String(values.get("password")) });
-              setInvitation(invite);
-              setMfaSecret(result.secret);
             } else if (enrolling) {
-              await request("auth/enroll/confirm", z.object({ enrolled: z.boolean() }),
-                "POST", { invitation, code: String(values.get("code")) });
-              setMfaSecret(""); setInvitation(""); setEnrolling(false);
-              setIssue("Enrollment complete. Sign in with a new authenticator code.");
+              const invite = String(values.get("invitation")).trim();
+              await request("auth/enroll", z.object({ enrolled: z.boolean() }),
+                "POST", { invitation: invite, password: String(values.get("password")) });
+              setEnrolling(false);
+              setIssue("Enrollment complete. Sign in with your email and password.");
             } else {
               const result = await request("session", identity, "POST", {
                 email: String(values.get("email")), password: String(values.get("password")),
-                code: String(values.get("code")),
               });
               onLogin(result);
             }
@@ -149,27 +141,20 @@ function Login({
             <p>Open your bank’s investigation workspace.</p></div>
           {providers === null ? <Loading>Checking sign-in options…</Loading> : legacy ? (
             <Field label="Development login token"><input name="token" type="password" autoComplete="off" required /></Field>
-          ) : enrolling ? (
-            mfaSecret ? <>
-              <Field label="Authenticator setup key"><code>{mfaSecret}</code>
-                <small>Add this key to your authenticator app to generate time-based codes.</small></Field>
-              <Field label="Authenticator code"><input name="code" inputMode="numeric" autoComplete="one-time-code" required /></Field>
-            </> : <>
-              <Field label="Work email invitation"><input name="invitation" autoComplete="off" required /></Field>
-              <Field label="Create password"><input name="password" type="password" autoComplete="new-password" minLength={12} required /></Field>
-            </>
-          ) : <>
+          ) : enrolling ? <>
+            <Field label="Work email invitation"><input name="invitation" autoComplete="off" required /></Field>
+            <Field label="Create password"><input name="password" type="password" autoComplete="new-password" minLength={12} required /></Field>
+          </> : <>
             <Field label="Work email"><input name="email" type="email" autoComplete="username" required /></Field>
             <Field label="Password"><input name="password" type="password" autoComplete="current-password" required /></Field>
-            <Field label="Authenticator code"><input name="code" inputMode="numeric" autoComplete="one-time-code" required /></Field>
           </>}
           <ErrorMessage message={issue} />
           <button className="primary" disabled={pending || providers === null}>
-            {pending ? "Working…" : enrolling ? (mfaSecret ? "Verify and enroll" : "Set up authenticator") : "Sign in"}
+            {pending ? "Working…" : enrolling ? "Complete enrollment" : "Sign in"}
             <ArrowRight />
           </button>
           {!legacy && providers !== null && <button type="button" onClick={() => {
-            setEnrolling(!enrolling); setMfaSecret(""); setInvitation(""); setIssue("");
+            setEnrolling(!enrolling); setIssue("");
           }}>{enrolling ? "Back to sign in" : "Enroll using bank invitation"}</button>}
           {!legacy && !enrolling && !!providers?.length && <>
             <hr />

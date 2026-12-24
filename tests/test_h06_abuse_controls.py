@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-import pyotp
 import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
@@ -103,7 +102,6 @@ def h06_env(
         "BANK_DATABASE_URLS",
         json.dumps({"bank-a": app_url, "bank-b": app_url}),
     )
-    monkeypatch.setenv("MERIDIAN_MFA_KEY", Fernet.generate_key().decode())
     monkeypatch.setenv(
         "MERIDIAN_CONNECTOR_KEYS",
         json.dumps(
@@ -125,8 +123,6 @@ def h06_env(
         "a_emp": uuid.uuid4(),
         "b_emp": uuid.uuid4(),
     }
-    secret_a = pyotp.random_base32()
-    secret_b = pyotp.random_base32()
     pw = "CorrectHorseBattery1!"
     pw_hash = passwords.password_hash(pw)
     with superuser_engine.begin() as conn:
@@ -139,10 +135,10 @@ def h06_env(
         initialize_directory(conn, "meridian_app")
         conn.execute(text("INSERT INTO banks VALUES ('bank-a', 'H06 Bank A', 'meridian_test')"))
         conn.execute(text("INSERT INTO banks VALUES ('bank-b', 'H06 Bank B', 'meridian_test_b')"))
-        for key, bank, sec in (
-            ("a_admin", "bank-a", secret_a),
-            ("a_emp", "bank-a", secret_a),
-            ("b_emp", "bank-b", secret_b),
+        for key, bank in (
+            ("a_admin", "bank-a"),
+            ("a_emp", "bank-a"),
+            ("b_emp", "bank-b"),
         ):
             email = f"{key}@h06.invalid"
             conn.execute(
@@ -161,14 +157,10 @@ def h06_env(
             )
             conn.execute(
                 text(
-                    "INSERT INTO employee_credentials(identity_id, password_hash, mfa_secret, enrolled, failures) "
-                    "VALUES (:id, :h, :m, true, 0)"
+                    "INSERT INTO employee_credentials(identity_id, password_hash, enrolled, failures) "
+                    "VALUES (:id, :h, true, 0)"
                 ),
-                {
-                    "id": ids[key],
-                    "h": pw_hash,
-                    "m": passwords._cipher().encrypt(sec.encode()).decode(),
-                },
+                {"id": ids[key], "h": pw_hash},
             )
         for ent in ("manage_credentials", "manage_connectors", "manage_policies", "manage_rules"):
             conn.execute(
@@ -180,7 +172,7 @@ def h06_env(
             for key in ("a_admin", "a_emp", "b_emp")
         }
     try:
-        yield {"ids": ids, "tokens": tokens, "pw": pw, "secret_a": secret_a, "secret_b": secret_b}
+        yield {"ids": ids, "tokens": tokens, "pw": pw}
     finally:
         dispose_pools()
         _clean_bank(superuser_engine)
@@ -206,7 +198,7 @@ def test_h06_per_email_throttle_before_scrypt_reset_and_audit(
             codes = [
                 client.post(
                     "/auth/login",
-                    json={"email": "unknown@h06.invalid", "password": "wrong", "code": "000000"},
+                    json={"email": "unknown@h06.invalid", "password": "wrong"},
                 ).status_code
                 for _ in range(11)
             ]
@@ -217,7 +209,7 @@ def test_h06_per_email_throttle_before_scrypt_reset_and_audit(
         # 2. Same response for known vs unknown when throttled, and another bank's user is NOT blocked!
         r_b = client.post(
             "/auth/login",
-            json={"email": "b_emp@h06.invalid", "password": pw, "code": pyotp.TOTP(h06_env["secret_b"]).now()},
+            json={"email": "b_emp@h06.invalid", "password": pw},
         )
         assert r_b.status_code == 200
 
@@ -225,11 +217,11 @@ def test_h06_per_email_throttle_before_scrypt_reset_and_audit(
         for _ in range(3):
             assert client.post(
                 "/auth/login",
-                json={"email": "a_emp@h06.invalid", "password": "wrong", "code": "000000"},
+                json={"email": "a_emp@h06.invalid", "password": "wrong"},
             ).status_code == 401
         r_ok = client.post(
             "/auth/login",
-            json={"email": "a_emp@h06.invalid", "password": pw, "code": pyotp.TOTP(h06_env["secret_a"]).now()},
+            json={"email": "a_emp@h06.invalid", "password": pw},
         )
         assert r_ok.status_code == 200
         with superuser_engine.connect() as conn:
@@ -239,7 +231,7 @@ def test_h06_per_email_throttle_before_scrypt_reset_and_audit(
             # Only unknown@h06.invalid remains; a_emp and b_emp were reset!
             assert remaining == 1
 
-            # Audit recorded LOGIN_FAILED (and no plaintext password/code).
+            # Audit recorded LOGIN_FAILED (and no plaintext password).
             audits = conn.execute(
                 text("SELECT action, actor_id, details FROM identity_audit_events WHERE action IN ('LOGIN_FAILED', 'LOGIN_LOCKED')")
             ).all()
@@ -254,7 +246,7 @@ def test_h06_per_email_throttle_before_scrypt_reset_and_audit(
         def try_parallel(_: int) -> int:
             return client.post(
                 "/auth/login",
-                json={"email": "parallel@h06.invalid", "password": "wrong", "code": "000000"},
+                json={"email": "parallel@h06.invalid", "password": "wrong"},
             ).status_code
 
         with ThreadPoolExecutor(max_workers=10) as pool:
@@ -395,3 +387,67 @@ def test_h06_workload_limits_staged_uploads_cross_process_and_fail_closed(
 
     with ThreadPoolExecutor(max_workers=10) as pool:
         assert sum(pool.map(charge, range(20))) == 5
+
+
+def test_password_only_enrollment_audit_lockout_and_no_mfa_endpoint(
+    h06_env: dict[str, Any], superuser_engine: Engine
+) -> None:
+    from meridian.identity.tokens import hash_token
+
+    new_id = uuid.uuid4()
+    new_email = "new-enroll@h06.invalid"
+    invite = "inv-" + uuid.uuid4().hex
+    pw = "StrongPassword123!"
+    with superuser_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO bank_memberships(identity_id, bank_id, email, kind, is_verified, is_active) "
+                "VALUES (:id, 'bank-a', :e, 'employee', false, true)"
+            ),
+            {"id": new_id, "e": new_email},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO employee_credentials(identity_id, invite_hash, invite_expires, enrolled) "
+                "VALUES (:id, :h, now() + interval '1 hour', false)"
+            ),
+            {"id": new_id, "h": hash_token(invite)},
+        )
+
+    with TestClient(app) as client:
+        # Old /auth/enroll/confirm endpoint is removed.
+        assert client.post("/auth/enroll/confirm", json={"invitation": invite, "code": "123456"}).status_code == 404
+
+        # Single-step enrollment completes immediately without TOTP secret/code.
+        r_enr = client.post("/auth/enroll", json={"invitation": invite, "password": pw})
+        assert r_enr.status_code == 200
+        assert r_enr.json() == {"enrolled": True}
+
+        # Invite cannot be reused after enrollment.
+        assert client.post("/auth/enroll", json={"invitation": invite, "password": pw}).status_code == 401
+
+        # Sending an authenticator code field on login is rejected (extra="forbid").
+        assert client.post("/auth/login", json={"email": new_email, "password": pw, "code": "123456"}).status_code == 422
+
+        # Password-only login succeeds and records method="password".
+        r_login = client.post("/auth/login", json={"email": new_email, "password": pw})
+        assert r_login.status_code == 200
+
+        # 5 wrong passwords trigger account lockout.
+        for _ in range(5):
+            assert client.post("/auth/login", json={"email": new_email, "password": "wrong-password"}).status_code == 401
+        assert client.post("/auth/login", json={"email": new_email, "password": pw}).status_code == 401
+
+    with superuser_engine.connect() as conn:
+        actions = {
+            r[0]
+            for r in conn.execute(
+                text("SELECT action FROM identity_audit_events WHERE identity_id=:id"),
+                {"id": new_id},
+            ).all()
+        }
+        assert "EMAIL_PASSWORD_ENROLLED" in actions
+        assert "EMAIL_MFA_ENROLLED" not in actions
+        assert "SESSION_ISSUED_PASSWORD" in actions
+        assert "SESSION_ISSUED_PASSWORD_MFA" not in actions
+        assert "LOGIN_LOCKED" in actions

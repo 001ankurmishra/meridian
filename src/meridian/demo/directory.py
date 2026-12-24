@@ -131,6 +131,7 @@ def initialize_directory(conn: Connection, role: str) -> None:
         CREATE TABLE IF NOT EXISTS employee_credentials (
             identity_id uuid PRIMARY KEY REFERENCES bank_memberships(identity_id),
             password_hash text,
+            -- Deprecated/unused after post-V1.1 MFA removal; kept to avoid risky DROP.
             mfa_secret text,
             mfa_counter bigint NOT NULL DEFAULT -1,
             invite_hash bytea UNIQUE,
@@ -244,7 +245,7 @@ def initialize_directory(conn: Connection, role: str) -> None:
     conn.exec_driver_sql(f"GRANT UPDATE (is_verified) ON bank_memberships TO {quoted}")
     conn.exec_driver_sql(f"REVOKE UPDATE ON employee_credentials FROM {quoted}")
     conn.exec_driver_sql(
-        f"GRANT UPDATE (password_hash, mfa_secret, mfa_counter, invite_hash, "
+        f"GRANT UPDATE (password_hash, invite_hash, "
         f"invite_expires, enrolled, failures, "
         f"locked_until) ON employee_credentials TO {quoted}"
     )

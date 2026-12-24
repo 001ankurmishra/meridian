@@ -3,12 +3,10 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-import pyotp
 import pytest
 
 from meridian.identity.banks import BankContext
 from meridian.identity.passwords import (
-    _counter,
     _derive,
     password_hash,
     password_matches,
@@ -26,15 +24,6 @@ def test_salted_password_hash_and_verification() -> None:
     assert not password_matches(password, None)
     with pytest.raises(ValueError):
         password_hash("short")
-
-
-def test_totp_cannot_replay_an_accepted_counter() -> None:
-    secret = pyotp.random_base32()
-    timecode = int(datetime.now(timezone.utc).timestamp()) // 30
-    code = pyotp.TOTP(secret).generate_otp(timecode)
-    assert _counter(secret, code, timecode - 1) == timecode
-    assert _counter(secret, code, timecode) is None
-    assert _counter(secret, "not-a-code", -1) is None
 
 
 def test_verified_context_fails_on_mismatched_database(
