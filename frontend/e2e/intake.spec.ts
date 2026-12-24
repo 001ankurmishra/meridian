@@ -49,6 +49,8 @@ test("CSV and XLSX import, manual mapping, template reuse, changed schema and cr
   await preview(page, "../samples/intake/alder/customers.csv");
   await expect(page.getByText("Approved template", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Map full_name")).toHaveValue("display_label");
+  await page.getByRole("button", { name: "Abandon upload" }).click();
+  await expect(page.getByText("Staged upload abandoned and cleared.")).toBeVisible();
 
   const csv = readFileSync("../samples/intake/alder/alerts.csv", "utf8").trim().split(/\r?\n/);
   const changed = csv.map((line, i) => line + (i ? ",Browser review" : ",browser_extra")).join("\n");
