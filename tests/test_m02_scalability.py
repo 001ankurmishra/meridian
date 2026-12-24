@@ -222,15 +222,18 @@ def test_m02_worker_runs_one_thread_per_bank_and_shuts_down_cleanly() -> None:
     stop = threading.Event()
     with (
         patch.object(worker_mod, "banks", return_value=[bank_a, bank_b]),
+        patch.object(worker_mod, "record_heartbeat"),
         patch.object(worker_mod, "work_once", side_effect=fake_work_once),
     ):
-        t = threading.Thread(target=worker_mod.run_loop, kwargs={"stop": stop})
+        t = threading.Thread(target=worker_mod.run_loop, kwargs={"stop": stop}, daemon=True)
         t.start()
-        assert a_entered.wait(timeout=2.0)
-        assert b_done.wait(timeout=1.0), "Fast bank B was blocked by slow bank A!"
-        release_a.set()
-        stop.set()
-        t.join(timeout=3.0)
+        try:
+            assert a_entered.wait(timeout=2.0)
+            assert b_done.wait(timeout=1.0), "Fast bank B was blocked by slow bank A!"
+        finally:
+            release_a.set()
+            stop.set()
+            t.join(timeout=3.0)
         assert not t.is_alive()
 
 
@@ -459,6 +462,15 @@ def test_m02_import_validate_does_not_block_on_intake_lock_and_confirm_revalidat
     finally:
         app.dependency_overrides.clear()
         with superuser_engine.begin() as conn:
+            created_cids = list(
+                conn.scalars(
+                    text(
+                        "SELECT internal_id FROM intake_records "
+                        "WHERE kind='customer' AND external_id=:ext"
+                    ),
+                    {"ext": ext},
+                )
+            )
             conn.execute(text("DELETE FROM audit_events WHERE actor_id=:id"), {"id": str(actor)})
             conn.execute(
                 text(
@@ -468,6 +480,13 @@ def test_m02_import_validate_does_not_block_on_intake_lock_and_confirm_revalidat
             )
             conn.execute(text("DELETE FROM intake_batches WHERE employee_id=:id"), {"id": actor})
             conn.execute(text("DELETE FROM intake_templates"))
-            conn.execute(text("DELETE FROM entities"))
-            conn.execute(text("DELETE FROM customers"))
+            if created_cids:
+                conn.execute(
+                    text("DELETE FROM entities WHERE entity_type='customer' AND reference_id=ANY(:ids)"),
+                    {"ids": created_cids},
+                )
+                conn.execute(
+                    text("DELETE FROM customers WHERE customer_id=ANY(:ids)"),
+                    {"ids": created_cids},
+                )
             conn.execute(text("DELETE FROM users WHERE user_id=:id"), {"id": actor})
