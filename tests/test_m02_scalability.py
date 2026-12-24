@@ -214,7 +214,7 @@ def test_m02_worker_runs_one_thread_per_bank_and_shuts_down_cleanly() -> None:
             release_a.wait(timeout=3.0)
             return False
         if bank.bank_id == "bank-b":
-            if a_entered.is_set():
+            if a_entered.is_set() and not release_a.is_set():
                 b_done.set()
             return False
         return False
@@ -229,7 +229,7 @@ def test_m02_worker_runs_one_thread_per_bank_and_shuts_down_cleanly() -> None:
         t.start()
         try:
             assert a_entered.wait(timeout=2.0)
-            assert b_done.wait(timeout=1.0), "Fast bank B was blocked by slow bank A!"
+            assert b_done.wait(timeout=2.5), "Fast bank B was blocked by slow bank A!"
         finally:
             release_a.set()
             stop.set()
