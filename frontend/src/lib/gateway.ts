@@ -260,7 +260,14 @@ export async function gateway(req: NextRequest, parts: string[]) {
       : path === "/cases/search"
         ? search
         : path === "/cases/history"
-          ? z.strictObject({ offset: z.number().int().nonnegative() })
+          ? z.strictObject({
+              offset: z.number().int().nonnegative(),
+              query: z.string().max(200).optional(),
+              status: z.string().max(64).nullable().optional(),
+              evidence_status: z.string().max(64).nullable().optional(),
+              alert_type: z.string().max(100).nullable().optional(),
+              sort: z.enum(["newest", "oldest", "customer"]).optional(),
+            })
         : path.endsWith("/decision")
           ? decision
           : null;
