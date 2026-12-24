@@ -160,6 +160,33 @@ label {
   font-weight: 550;
   font-size: 13px;
 }
+label:has(> input[type="checkbox"]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  cursor: pointer;
+}
+label > input[type="checkbox"] {
+  width: auto;
+  flex: none;
+  margin: 0;
+}
+.history-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+.history-filters .history-search {
+  flex: 1 1 280px;
+  min-width: min(100%, 280px);
+}
+.history-filters label:not(.history-search) {
+  flex: 0 1 200px;
+  min-width: min(100%, 150px);
+}
 label small {
   font-weight: 400;
 }

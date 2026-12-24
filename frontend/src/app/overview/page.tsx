@@ -274,8 +274,8 @@ function SharedHistory() {
   }, [offset, id, query, caseStatus, evidenceStatus, sort]);
   return <section className="card stack" id="history">
     <h2>Shared investigation history</h2>
-    <div className="line">
-      <label>
+    <div className="history-filters">
+      <label className="history-search">
         Search cases
         <input
           type="search"
@@ -289,10 +289,11 @@ function SharedHistory() {
         <select value={caseStatus} onChange={(e) => { setCaseStatus(e.target.value); setOffset(0); }}>
           <option value="">All statuses</option>
           <option value="OPEN">Open</option>
-          <option value="APPROVED">Approved</option>
-          <option value="REJECTED">Rejected</option>
+          <option value="IN_REVIEW">In review</option>
           <option value="ESCALATED">Escalated</option>
-          <option value="PENDING_MORE_INFO">Pending more info</option>
+          <option value="CLOSED_APPROVED">Closed (Approved)</option>
+          <option value="CLOSED_REJECTED">Closed (Rejected)</option>
+          <option value="CLOSED_MORE_INFO">More information requested</option>
         </select>
       </label>
       <label>
@@ -302,6 +303,7 @@ function SharedHistory() {
           <option value="COMPLETE">Complete</option>
           <option value="INCOMPLETE_INSUFFICIENT_EVIDENCE">Incomplete</option>
           <option value="FAILED">Failed</option>
+          <option value="IN_PROGRESS">In progress</option>
           <option value="NOT_RUN">Not run</option>
         </select>
       </label>

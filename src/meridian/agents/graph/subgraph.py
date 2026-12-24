@@ -1,10 +1,11 @@
 """Bounded-depth subgraph retrieval and directed simple-path finding.
 
 Read-only, deterministic, Fact/Signal-layer operations over the
-``entities`` and ``graph_relationships`` tables.  Uses an in-memory
-``networkx.MultiDiGraph`` built from the stored edge list; subgraph
-reachability traverses the undirected view (for surrounding context),
-while path-finding uses the directed graph (to honour edge direction).
+``entities`` and ``graph_relationships`` tables.  ``get_bounded_subgraph()``
+performs a bounded layer-by-layer SQL BFS walk (treating edges as undirected
+for surrounding context, capped by ``MAX_SUBGRAPH_NODES`` and
+``MAX_SUBGRAPH_EDGES``).  ``find_simple_paths()`` builds a directed in-memory
+``networkx.MultiDiGraph`` via ``_build_digraph()`` to honour edge direction.
 """
 
 from __future__ import annotations

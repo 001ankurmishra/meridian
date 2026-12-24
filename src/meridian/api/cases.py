@@ -379,8 +379,21 @@ class HistoryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     offset: int = Field(default=0, ge=0, le=2147483647, strict=True)
     query: str = Field(default="", max_length=200)
-    status: str | None = Field(default=None, max_length=64)
-    evidence_status: str | None = Field(default=None, max_length=64)
+    status: Literal[
+        "OPEN",
+        "IN_REVIEW",
+        "ESCALATED",
+        "CLOSED_APPROVED",
+        "CLOSED_REJECTED",
+        "CLOSED_MORE_INFO",
+    ] | None = None
+    evidence_status: Literal[
+        "COMPLETE",
+        "INCOMPLETE_INSUFFICIENT_EVIDENCE",
+        "FAILED",
+        "IN_PROGRESS",
+        "NOT_RUN",
+    ] | None = None
     alert_type: str | None = Field(default=None, max_length=100)
     sort: Literal["newest", "oldest", "customer"] = "newest"
 

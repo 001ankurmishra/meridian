@@ -130,7 +130,7 @@ export default function Integrations() {
           const cfg = parsedConfig.endpoints[ep];
           const kind = ep === "history" ? "transaction" : ep === "counterparty" ? "customer" : ep;
           return <div key={ep} className="stack">
-            <label><input type="checkbox" checked={Boolean(cfg)} onChange={(e) => updateEndpoint(ep, e.target.checked ? { path: `/${ep}`, reference_parameter: "reference", records_field: "records" } : null)} /> Enable <strong>{ep}</strong> endpoint</label>
+            <label><input type="checkbox" checked={Boolean(cfg)} onChange={(e) => updateEndpoint(ep, e.target.checked ? { path: `/${ep}`, reference_parameter: "reference", records_field: "records" } : null)} /> <span>Enable <strong>{ep}</strong> endpoint</span></label>
             {cfg && <div className="line">
               <label>{ep} path<input value={cfg.path} onChange={(e) => updateEndpoint(ep, { path: e.target.value })} /></label>
               <label>{ep} reference parameter<input value={cfg.reference_parameter} onChange={(e) => updateEndpoint(ep, { reference_parameter: e.target.value })} /></label>

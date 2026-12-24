@@ -1,6 +1,7 @@
 import { EncryptJWT, jwtDecrypt } from "jose";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { CASE_STATUSES, EVIDENCE_STATUSES, HISTORY_SORTS } from "./contracts";
 
 const uuid = z.uuid();
 const intake = z.strictObject({
@@ -263,10 +264,10 @@ export async function gateway(req: NextRequest, parts: string[]) {
           ? z.strictObject({
               offset: z.number().int().nonnegative(),
               query: z.string().max(200).optional(),
-              status: z.string().max(64).nullable().optional(),
-              evidence_status: z.string().max(64).nullable().optional(),
+              status: z.enum(CASE_STATUSES).nullable().optional(),
+              evidence_status: z.enum(EVIDENCE_STATUSES).nullable().optional(),
               alert_type: z.string().max(100).nullable().optional(),
-              sort: z.enum(["newest", "oldest", "customer"]).optional(),
+              sort: z.enum(HISTORY_SORTS).optional(),
             })
         : path.endsWith("/decision")
           ? decision

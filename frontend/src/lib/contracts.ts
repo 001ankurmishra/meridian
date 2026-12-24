@@ -20,6 +20,22 @@ export const decision = z.object({
   audit_event_id: id,
   decided_at: date,
 });
+export const CASE_STATUSES = [
+  "OPEN",
+  "IN_REVIEW",
+  "ESCALATED",
+  "CLOSED_APPROVED",
+  "CLOSED_REJECTED",
+  "CLOSED_MORE_INFO",
+] as const;
+export const EVIDENCE_STATUSES = [
+  "COMPLETE",
+  "INCOMPLETE_INSUFFICIENT_EVIDENCE",
+  "FAILED",
+  "IN_PROGRESS",
+  "NOT_RUN",
+] as const;
+export const HISTORY_SORTS = ["newest", "oldest", "customer"] as const;
 export const complete = "COMPLETE",
   incomplete = "INCOMPLETE_INSUFFICIENT_EVIDENCE";
 export function eligible(status: string) {
