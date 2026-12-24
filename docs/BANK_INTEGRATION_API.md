@@ -4,11 +4,11 @@ The external REST API is versioned under `/v1`. FastAPI publishes the request an
 
 ## Authentication and administration
 
-Sign in as a verified bank employee in the existing workspace. Go to **Integrations**, choose the scopes and create a credential for your bank's approved integration identity. The randomly generated bearer credential appears once. Store it in the bank integration's secure secret store. It cannot be retrieved from the settings list. Rotation atomically revokes the old credential and issues a replacement. Revocation disables subsequent authentication immediately. An already admitted job can finish.
+Sign in as a verified bank employee in the existing workspace. Go to **Integrations**, choose the scopes and create a credential for your bank's approved integration identity (server-enforced lifetime `1`–`90` days, optional label). The randomly generated bearer credential appears once. Store it in the bank integration's secure secret store. It cannot be retrieved from the settings list. Rotation issues a replacement and revokes the old credential immediately by default, or keeps an optional `overlap_minutes` grace window (`0`–`60`, never extending the old credential's `expires_at`). Revocation disables subsequent authentication immediately, including any overlapping credential. An already admitted job can finish.
 
 Use the employee's existing authenticated session for management. The external application uses its separate machine bearer credential. The API resolves the bank from the credential's verified directory identity. The same external reference can exist in both banks independently. Do not send bank selectors. A foreign bank identifier in a header has no routing effect. Unknown fields in canonical records are rejected.
 
-The scopes `submit`, `read`, and `investigate` respectively authorize financial intake, bank-local lookup/report retrieval and explicit reinvestigation. Investigation has no human decision authority. Machine credentials are rejected by the employee workspace and its management endpoints. The directory holds the token hash, the integration identity, the employee who issued the credential, granted scopes and revocation timestamp. The single-bank legacy demo does not issue machine credentials.
+The scopes `submit`, `read`, and `investigate` respectively authorize financial intake, bank-local lookup/report retrieval and explicit reinvestigation. Investigation has no human decision authority. Machine credentials are rejected by the employee workspace and its management endpoints. The directory holds the token hash, the integration identity, the employee who issued the credential, granted scopes, optional `label`, `expires_at`, throttled `last_used_at`, and revocation timestamp. The single-bank legacy demo does not issue machine credentials.
 
 ## Routes
 
@@ -39,7 +39,7 @@ The ordinary bank employee endpoint POST `/cases/{case_id}/investigate` returns 
 | GET, POST | /integrations/connector |
 | POST | /integrations/connector/test |
 
-The management request to create or rotate a credential contains `{"scopes":["submit","read","investigate"]}`. Revoke takes no parameters beyond the path. The frontend exposes the same actions under the verified session, with the outgoing bank API secret write-only. The existing imports template list also contains JSON mappings.
+The management request to create or rotate a credential accepts `{"scopes":["submit","read","investigate"],"lifetime_days":30,"label":"optional"}` (rotation also accepts `"overlap_minutes":0` up to `60`). Revoke takes no parameters beyond the path. The frontend exposes the same actions under the verified session, with the outgoing bank API secret write-only. The existing imports template list also contains JSON mappings.
 
 ## Canonical JSON
 

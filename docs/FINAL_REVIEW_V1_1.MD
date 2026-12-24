@@ -74,26 +74,26 @@ Run against disposable `meridian_test` (`entities=2,000`, `max_hops=3`, `as_of=2
 
 *At `20,000` edges, both hit the `500`-node cap (`truncated=True`), so the selected 500-node frontier differs: old BFS iterates arbitrary Python `set`/NetworkX insertion order while the new SQL walk orders deterministically by `relationship_id`. `tests/test_m02_scalability.py` additionally verifies deterministic repeated node-cap truncation (`505`-node star) and exact edge-cap truncation (`2,005` parallel edges → sorted first `2,000`).
 
-## 7. Test & verification results (Slice 7 final run)
+## 7. Test & verification results (pre-push run after independent-review fixes)
 
-Full `MERIDIAN_VERIFY_TAG=final bash scripts/verify-all.sh` (2026-12-24, after `cf43ba6`, `5m3s`, exit `0`):
+Full `MERIDIAN_VERIFY_TAG=pre-push bash scripts/verify-all.sh` (2026-12-24, `5m17s`, exit `0`):
 
 | Check | Result |
 |---|---|
 | `ruff check .` | `All checks passed!` |
 | `mypy src/` | `Success: no issues found in 166 source files` |
 | Frontend `eslint` + `tsc --noEmit` + `next build --webpack` | Passed |
-| Vitest | **`43 passed`** (3 test files: `gateway`, `m07`, `parity`) |
-| Full `pytest -q` (disposable `meridian_test`) | **`1364 passed, 5 warnings in 105.77s`** |
-| Legacy Chromium `frontend/e2e/run.py` | **`26 passed, 5 skipped (14.3s)`** (the 5 skipped are the separate two-bank specs run immediately below) |
-| `final-workspace.spec.ts` | **`1 passed (9.0s)`** |
-| `integrations.spec.ts` | **`1 passed (4.7s)`** |
+| Vitest | **`44 passed`** (3 test files: `gateway`, `m07`, `parity`) |
+| Full `pytest -q` (disposable `meridian_test`) | **`1365 passed, 5 warnings in 108.05s`** |
+| Legacy Chromium `frontend/e2e/run.py` | **`26 passed, 5 skipped (14.4s)`** (the 5 skipped are the separate two-bank specs run immediately below) |
+| `final-workspace.spec.ts` | **`1 passed (9.1s)`** |
+| `integrations.spec.ts` | **`1 passed (3.6s)`** |
 | `config-jobs.spec.ts` | **`1 passed (8.5s)`** |
-| `intake.spec.ts` | **`1 passed (3.3s)`** |
-| `banks.spec.ts` | **`1 passed (3.8s)`** |
-| C01 recipient probe ([final receipt](verification/v1_1/final/independent-probe.json)) | Alder `8d2e37a3-6ed9-475d-a4a6-3c1d1f080d2b` & Birch `ff73dc4c-87d3-422d-913e-8d7305bea474` both **`INCOMPLETE_INSUFFICIENT_EVIDENCE`**, `coverage: null`, `narrative: "ABSTAIN"`, `unresolvedFindingReferences: []`, `signedOutReport: 401`, `foreignOrigin: 403`, `badCsv: 422` |
+| `intake.spec.ts` | **`1 passed (3.2s)`** |
+| `banks.spec.ts` | **`1 passed (3.6s)`** |
+| C01 recipient probe ([pre-push receipt](verification/v1_1/pre-push/independent-probe.json)) | Alder `dc984280-7986-469a-b8a7-805f3a1c7f8f` & Birch `193ab65d-09ac-4004-9c98-06675633fcda` both **`INCOMPLETE_INSUFFICIENT_EVIDENCE`**, `coverage: null`, `narrative: "ABSTAIN"`, `unresolvedFindingReferences: []`, `signedOutReport: 401`, `foreignOrigin: 403`, `badCsv: 422` |
 | `scripts/check_docs.py` | `Checked 79 Markdown files` |
-| `gitleaks` (`85caad5..HEAD`) | `14 commits scanned ... no leaks found` |
+| `gitleaks` (incremental & full history) | No leaks found |
 | `git diff --check` | Clean |
 
 Earlier Slice 6 audits (no dependency changes in Slice 7): `.venv/bin/pip-audit` `No known vulnerabilities found` (`pypdf 7.4.2`); `cd frontend && npm audit` `found 0 vulnerabilities`.
@@ -118,7 +118,7 @@ Earlier Slice 6 audits (no dependency changes in Slice 7): `.venv/bin/pip-audit`
 | 14 | Versioned investigation settings & policy lineage | `frontend/e2e/config-jobs.spec.ts`, `tests/test_h01_evidence_semantics.py::test_external_report_endpoint_respects_supersedes_and_tiebreak` |
 | 15 | Enriched history, search/filter/sort & distinct reruns | `tests/test_m07_history_and_ops.py::test_m07_history_metadata_search_filter_sort_and_rerun_numbering`, `frontend/tests/m07.test.tsx` |
 | 16 | Admin entitlements & audit details scoping | `tests/test_h04_control_plane.py` (2 tests) |
-| 17 | Worker recovery (stuck job, DB restart, per-bank threads, no duplicate claims) | `tests/test_m03_worker_ops.py::test_m03_stuck_running_job_recovers_after_lock_release`, `tests/test_m02_scalability.py::test_m02_worker_no_duplicate_claims_same_bank`, `tests/test_m02_scalability.py::test_m02_worker_runs_one_thread_per_bank_and_shuts_down_cleanly` |
+| 17 | Worker recovery (stuck job, per-bank threads, no duplicate claims; DB restart verified manually) | `tests/test_m03_worker_ops.py::test_m03_stuck_running_job_recovers_after_lock_release`, `tests/test_m02_scalability.py::test_m02_worker_no_duplicate_claims_same_bank`, `tests/test_m02_scalability.py::test_m02_worker_runs_one_thread_per_bank_and_shuts_down_cleanly` (DB restart recovery is **not** covered by automated unit tests; verified manually via `docker restart mcode-db-1`) |
 | 18 | Unhandled worker PID-1 crash auto-restart via Compose | `NOT COVERED` (`os.kill(1, SIGKILL)` ignored by Linux PID-1 protection; `docker kill` treated as manual stop) |
 | 19 | AI provider failure / timeout / refusal / cap fallback | `tests/test_hosted.py::test_transport`, `tests/test_hosted.py::test_preflight`, `tests/test_hosted.py::test_concurrent_daily_cap` |
 | 20 | Extractive grounding & configured-window validation | `tests/test_m04_hosted_projection.py` (8 tests), `tests/test_hosted_scores.py::test_protocol` |
