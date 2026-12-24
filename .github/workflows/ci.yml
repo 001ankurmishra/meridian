@@ -158,14 +158,14 @@ jobs:
           {
             echo "{"
             echo "  \"app\": \"$(docker image inspect --format='{{.Id}}' meridian-prototype:local)\","
-            echo "  \"frontend\": \"$(docker image inspect --format='{{.Id}}' mcode-frontend:latest || docker image inspect --format='{{.Id}}' meridian-frontend:latest || echo unknown)\","
+            echo "  \"frontend\": \"$(docker image inspect --format='{{.Id}}' mcode-frontend:latest 2>/dev/null || docker image inspect --format='{{.Id}}' meridian-frontend:latest 2>/dev/null || echo unknown)\","
             echo "  \"postgres\": \"pgvector/pgvector:0.8.6-pg16-bookworm\""
             echo "}"
           } > artifacts/release-manifest.json
           cat artifacts/release-manifest.json
 
       - name: Scan app image with Trivy
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: meridian-prototype:local
           format: table
@@ -177,6 +177,7 @@ jobs:
           LLM_PROVIDER: mock
           LLM_API_KEY: ""
         run: |
+          rm -f .env.banks
           bash scripts/demo-bank-config.sh
           docker compose --env-file .env.banks -f docker-compose.yml -f docker-compose.banks.yml -f docker-compose.release.yml up -d --wait db
           docker compose --env-file .env.banks -f docker-compose.yml -f docker-compose.banks.yml -f docker-compose.release.yml run --rm -T maintenance python -m meridian.demo.provision provision
